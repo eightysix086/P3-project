@@ -179,3 +179,20 @@ cython_debug/
 #  refer to https://docs.cursor.com/context/ignore-files
 .cursorignore
 .cursorindexingignore
+
+#HERE WE PUT OUR ADJUSTMENTS TO THE GITIGNORE FILE. -----------------------------------------------
+
+# macOS
+.DS_Store
+
+# VS Code
+.vscode/
+
+# Local environment files
+.env.*
+!.env.example
+
+# Local database dumps/backups
+*.sql.dump
+*.backup
+*.dump
