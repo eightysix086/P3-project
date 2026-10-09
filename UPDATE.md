@@ -1,10 +1,10 @@
 # Update here in this section or doc in drive as the project progresses.
 
 Current phase:
-Requirements / Initial setup
+Initial backend and database connectivity foundation
 
 Currently working on:
-Repository structure and project specification.
+Minimal FastAPI startup and local PostgreSQL connectivity. The proposed schema and migrations remain blocked on approval of the requirements and architecture documents.
 
 Next:
-Design the initial PostgreSQL database schema.
+Review and approve the requirements and logical database model, resolve the open database-permission decisions, then define and version the approved schema before implementing data workflows.
