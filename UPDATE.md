@@ -8,3 +8,6 @@ Minimal FastAPI startup and local PostgreSQL connectivity. The proposed schema a
 
 Next:
 Review and approve the requirements and logical database model, resolve the open database-permission decisions, then define and version the approved schema before implementing data workflows.
+
+
+123
