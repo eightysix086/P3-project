@@ -1,0 +1,12 @@
+**
+!backend/
+!backend/Dockerfile
+!backend/requirements.txt
+!backend/app/
+!backend/app/**
+!backend/alembic.ini
+!backend/migrations/
+!backend/migrations/**
+!index.html
+!style.css
+!app.js

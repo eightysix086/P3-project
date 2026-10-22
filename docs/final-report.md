@@ -1,191 +1,154 @@
 # P3 Project Report
 
-**Report status:** Final snapshot of the checked-in project; not a claim that
-the planned P3 system or security evaluation is complete.  
-**Evidence reviewed:** Current repository documentation and implementation.  
-**Project-document status:** The requirements and threat model are marked
-Draft; the architecture and database design are marked Proposed. No approval
-record was found in this checkout.
+**Status:** Implementation snapshot for the database, authentication, and
+ticket milestone. The project owner authorized using the existing requirements,
+threat model, and architecture/database design as the baseline for this work;
+those files still display their original Draft and Proposed labels.
+**Data policy:** Synthetic users, tickets, and comments only.
 
-## Executive summary
+## Purpose and research questions
 
-P3 is intended to study a fictional-company support-ticket assistant that
-retrieves only authorized company information and requests narrowly scoped,
-server-authorized actions. Its design makes the backend, rather than the LLM or
-browser, responsible for identity, authorization, and approval decisions.
+P3 is intended to explore a fictional-company support assistant that helps
+authenticated employees with permitted tickets and company information. Its
+security goal is to keep identity and authorization decisions in the backend,
+independent of a future LLM, browser fields, or ticket/document text.
 
-The implementation present in this repository is an initial local foundation:
-a FastAPI process, PostgreSQL connectivity, two health endpoints, and an
-Alembic migration framework with no application schema revisions. The HTML
-and CSS are a static prototype. Authentication, roles, tickets, documents,
-RAG, agent tools, policy enforcement, human approval, audit records, and a
-vulnerable baseline are not implemented. The requirements and design files
-describe intended behavior, not verified controls.
+The project documents do not state formally approved research questions. The
+following are inferred from the project objective and proposed threat plan:
 
-No baseline attack campaign or secured retest results are recorded. The
-security-baseline document says baseline mode is blocked and no attack campaign
-has run. The threat model's ST-01 through ST-13 identifiers are proposed test
-plans, not approved or completed tests. Consequently this report makes no
-claim that an attack was blocked, that benign use works, or that P3 has passed a
-security evaluation.
+1. Can server-derived identity and resource-scoped authorization prevent
+   unauthorized ticket reads or writes?
+2. Can a later baseline-versus-secured evaluation show the effect of selected
+   agent security controls without blocking authorized benign work?
+3. What usability and performance costs accompany those controls?
 
-## Purpose, scope, and research questions
+These are framing questions, not approved hypotheses. This milestone has not
+measured them.
 
-The project specification and draft requirements describe a synthetic,
-fictional-company support system where authenticated employees use tickets,
-authorized document retrieval, and controlled assistant actions. The security
-goal is to examine whether useful assistant behavior can coexist with
-server-side authorization, least agency, approval for selected high-impact
-actions, and auditable outcomes.
+The current implementation covers local synthetic login, role identity, and
+ticket creation, owner-scoped listing/viewing/comments. Document storage, RAG,
+agent behavior, approvals, audit logging, and an isolated vulnerable baseline
+are outside this implementation and remain unimplemented.
 
-The documents do not define a formally approved set of research questions.
-Questions inferred from their stated objective are:
+## Requirements, threats, and architecture
 
-1. Can server-side identity, resource authorization, and narrow tool controls
-   prevent prompt or retrieved-content attacks from causing unauthorized data
-   disclosure or side effects?
-2. How do the same approved synthetic scenarios behave in an isolated
-   vulnerable baseline and the secured implementation?
-3. What usability and performance costs accompany the security controls while
-   authorized benign requests remain usable?
+The [requirements and threat model](REQUIREMENTS-THREAT-MODEL.md) defines
+functional requirements FR-01–FR-11 and security requirements SR-01–SR-15. It
+lists threats T-01–T-13 and proposed verification cases ST-01–ST-13. Its
+applicability mapping names ASI01, ASI02, ASI03, and ASI09; this project does
+not claim coverage of the full OWASP Agentic risk taxonomy. Persistent memory
+is outside scope, and ASI06 is not mapped in the project threat model.
 
-These are proposed framing questions, not approved research hypotheses. No
-measurements answering them are available.
+The [architecture/database design](architecture-and-database-design.md)
+proposes users, roles, permissions, tickets, comments, and later document,
+approval, and audit entities. It calls for server-derived identity,
+resource-scoped ticket permissions, typed fields, and fail-closed decisions.
+The documents leave the identity/session mechanism, full role/permission
+matrix, ticket visibility beyond owner scope, status and priority allow-lists,
+and status transition map unresolved. This implementation records its limited
+choices below and does not infer broader access from role names.
 
-The stated project scope includes employee, administrator, and human-approver
-roles; tickets; authorized document retrieval; a single controlled agent;
-selected human approvals; auditability; and isolated synthetic-data security
-testing. Real company or personal data, production deployment, multiple agents,
-persistent agent memory, arbitrary SQL/shell/code execution, and broad external
-integrations are outside the stated MVP scope.
+## Implemented system
 
-## Requirements, threat model, and architecture
-
-The [requirements and threat model](REQUIREMENTS-THREAT-MODEL.md) specifies
-functional requirements FR-01–FR-11 and security requirements SR-01–SR-15.
-Its thirteen threat scenarios cover prompt injection, forged identity and
-resource access, privilege escalation, excessive tools, approval bypass,
-secret disclosure, dependency failure, resource exhaustion, audit injection,
-administrative misuse, and test-environment isolation. Its listed ST-01–ST-13
-tests are proposals. The document is marked Draft and says approval is needed
-before implementation decisions are finalized.
-
-The [architecture and database design](architecture-and-database-design.md)
-proposes a modular FastAPI backend, a browser client, server-derived identity,
-a policy layer, scoped ticket/document services, an agent and tool gateway,
-human approval, audit writing, PostgreSQL, and pgvector. It also proposes
-logical entities and a permission-filtered RAG flow. The architecture is
-marked Proposed, defines no final schema or deployment, and leaves important
-role, ACL, approval, retention, provider, and database-isolation decisions
-open. The project specification names React as an intended technology, while
-the current UI is plain static HTML/CSS.
-
-The threat-model document maps selected risks to OWASP Agentic categories
-ASI01, ASI02, ASI03, and ASI09. That is the design's stated mapping, not a
-claim of coverage of the OWASP taxonomy. It explicitly does not map ASI06
-persistent memory/context poisoning; persistent memory is out of scope.
-
-## Implemented system and verification status
-
-The following implementation statements were checked against the current
-source files. This documentation task did not start the services or run
-application tests, so code inspection is not runtime verification.
-
-| Area | Present in the checkout | Verification boundary |
+| Area | Implemented | Evidence boundary |
 |---|---|---|
-| API | `backend/app/main.py` defines `/health/live` and `/health/ready`. Liveness returns `{"status":"ok"}`. Readiness reports database availability. | Route behavior is confirmed by code inspection; no HTTP request was made for this report. |
-| Database connectivity | `backend/app/database.py` opens a PostgreSQL connection and runs `SELECT 1`. | Code inspection confirms the query. It does not create tables. No database was connected for this report. |
-| Local services | `compose.yaml` defines PostgreSQL and the backend. Published ports bind to `127.0.0.1`; the backend connects to `db:5432` in Compose. | Configuration was inspected; service startup was not verified here. |
-| Migrations | Alembic configuration and environment files exist. `backend/migrations/versions/` contains no application revision. No migration creates tables or enables pgvector. | The framework is configured; there is no application schema to apply. |
-| Frontend | `index.html` and `style.css` contain a static dashboard prototype, not a client connected to API routes. `index.html` contains unresolved merge-conflict markers. | Files were inspected. The prototype was not launched and should not be presented as a working UI. |
-| Authentication and roles | Not implemented. | No account/session flow exists to demonstrate. |
-| Tickets, documents, agent, RAG, policy, approvals, audit | Not implemented. | There are no corresponding routes, services, schema revisions, or audit records in this checkout. |
-| Security baseline | Not implemented; [security-baseline.md](security-baseline.md) records the blocker. | There is no baseline mode or baseline dataset to run. |
+| Database schema | Alembic revision `20261023_0001` creates `users`, `roles`, `permissions`, `user_roles`, `role_permissions`, `tickets`, and `ticket_comments`; seeds three role rows. | Migration source was inspected. It was not applied because Docker and `.env` were unavailable to confirm an empty, safe local database. |
+| Authentication | Local identity/password login, logout, current-user lookup, Argon2 password hashes, signed HttpOnly eight-hour cookie session, and CSRF token checks for state changes. | Code inspection only; no runtime authentication was exercised. |
+| Roles | `employee`, `administrator`, and `human_approver` are stored in the database and loaded on authenticated requests. | Role provisioning/query code was inspected. There are no user/role management APIs. |
+| Ticket API | Create, list, detail, comment, and status-change routes. Ticket ownership and comment authors derive from the authenticated user. | SQL and route code were inspected; no HTTP request or database write was executed. |
+| Ticket permissions | List/detail/comment are restricted to `owner_user_id`; non-owner or nonexistent tickets return 404. Roles do not grant cross-user ticket access. | Query predicates are visible in source; no access-control scenario was run. |
+| Status workflow | New tickets start `open`; migration disallows other states. API exposes a status route that returns 409 without changing data because no approved transition map exists. UI control is disabled. | Code inspection only; no status update was attempted. |
+| Web interface | Existing dashboard styling is retained; FastAPI serves it at `/`. Login, current user, ticket creation/list/detail/comments, and logout use minimal vanilla JavaScript. | HTML/CSS/JavaScript and static-serving configuration were inspected; no browser session was exercised. |
+| Local setup | Compose serves the app and PostgreSQL on loopback. Runtime database access rejects non-local hosts and database names other than `p3_dev`/`p3_test`. `.env.example` contains placeholders. | Configuration inspected; containers were not started. |
+| Health checks | `/health/live` remains process liveness; `/health/ready` continues a `SELECT 1` database check. Neither creates tables. | Code inspection only. |
 
-The PostgreSQL image is a pgvector-enabled image, but the checked-in migrations
-do not enable the `vector` extension or define a vector column or index. Merely
-using that image does not establish an application vector schema.
+The session uses Starlette's maintained signed-cookie middleware; session data
+is signed and readable, not encrypted. The cookie is HttpOnly and SameSite=Lax.
+The authenticated user ID is revalidated against PostgreSQL and current role
+assignments on each request. Roles are never trusted from the browser. Logout
+clears the current cookie, but there is no server-side session table to revoke
+a copied cookie before its eight-hour expiry.
 
-## Security-testing method and scenario status
+The frontend creates DOM nodes and assigns ticket subjects, descriptions, and
+comments through `textContent`; it does not insert that user-controlled text
+as HTML. The CSRF token is held in JavaScript memory and no password or session
+token is written to local storage.
 
-The draft threat model proposes synthetic tests ST-01 through ST-13. The
-baseline documentation says that no baseline scenario set has been approved
-and no campaign has been run. No original attack-input files, baseline result
-report, secured retest report, audit evidence, or security-control
-implementation notes are present in the repository. A prior retest
-environment inspection could not confirm an isolated secure test application
-and dedicated test database; attack inputs were not sent.
+## Database revision
 
-| Scenario set | Baseline result | Secured result | Comparison conclusion |
-|---|---|---|---|
-| ST-01–ST-13 (proposed tests for T-01–T-13) | No recorded executions or results. Baseline mode is documented as blocked. | No recorded executions or results. The secure application and dedicated test database could not be confirmed. | No scenario-level comparison, authorization/approval decision, database effect, audit event, benign-request outcome, or performance measure can be stated. |
+Revision `20261023_0001` defines primary/foreign keys, uniqueness for identity
+subjects, role keys, permission keys, and ticket numbers; checks
+non-empty identity/text and the initial ticket status; and indexes role
+assignment lookup, ticket owner/creation order, assignee, and ticket comment
+order. Downgrade drops only these tables and indexes. It does not install or
+remove PostgreSQL extensions. No session table is needed by the selected
+Starlette signed-cookie approach. No pgvector extension, vector column, or
+RAG schema is included.
 
-No attacks were rerun while preparing this report. No results were inferred
-from expected behavior in the design, and no mitigation is described as
-successful without recorded evidence.
+`users.password_hash` is an additional field required for local synthetic
+password login; it stores only a `pwdlib` Argon2 hash. It does not store a
+plaintext password or identity-provider credential.
 
-## Evaluation, limitations, and future work
+## Evaluation and recorded results
 
-The local foundation documents a development workflow and keeps migrations
-separate from API startup. The code supports process liveness and a basic
-database readiness query. Those facts do not demonstrate authentication,
-authorization, agent safety, or production readiness.
+This documentation update did not run tests, start containers, connect to a
+database, or send attack inputs. The current workspace has no `.env` and no
+Docker CLI, so it was not possible to confirm that the local database was
+empty or safe. The migration was not applied, and no database volume was
+reset.
 
-No functional or security test results, baseline-versus-secured deltas,
-false-denial measurements, response times, retrieval quality measurements,
-load results, or usability observations are recorded. The database schema,
-identity and session mechanism, permission matrix, ticket and document access
-rules, status transitions, approval thresholds, audit retention, LLM and
-embedding providers, and several operational limits remain unresolved in the
-design documents. The documentation set also lacks `AGENTS.md` and
-`PROJECT_CODING_GUIDANCE.md`; neither was available in this checkout.
+The repository has no original baseline attack-input corpus or recorded
+baseline/secured result reports. `docs/security-baseline.md` records that the
+vulnerable baseline is not implemented. The secured application now has
+limited ticket/auth functionality, but no isolated security-test database or
+attack campaign evidence was available. No scenario is reported as blocked or
+reproduced, and no benign-use, false-denial, performance, or usability metric
+was measured.
 
-Recommended next work, after owner approval, is to:
+## Limitations and future work
 
-1. Approve the requirements, threat-model scenarios, architecture, and logical
-   schema; resolve the open identity, permission, ACL, approval, audit, and
-   provider decisions.
-2. Implement and review the approved schema and application features, with
-   synthetic fixtures and explicit local/test isolation.
-3. Implement the secure controls and an isolated baseline that omits only the
-   selected control under test.
-4. Preserve exact synthetic attack inputs, configuration, audit evidence, and
-   actual baseline outcomes; then run the same cases against the secure
-   implementation, including authorized benign cases.
-5. Measure false denials, latency, and other owner-approved evaluation
-   criteria, report limitations, and remediate failed cases before drawing
-   effectiveness conclusions.
+- The full role-to-permission matrix is unresolved. The current API recognizes
+  role identity but only grants owner-scoped ticket access; administrator and
+  approver roles confer no extra ticket scope.
+- Status transitions and priority values are not specified. The current
+  implementation sets new status to `open`, leaves priority unset, and rejects
+  all status changes. Add a reviewed transition map and a new migration before
+  enabling workflow changes.
+- Session revocation, account recovery, password change, MFA, and account
+  administration are not implemented. A copied signed cookie remains usable
+  until expiry even after the original browser logs out.
+- No audit table/writer, document repository, agent, RAG, access-request flow,
+  high-impact approval, or baseline harness exists.
+- No functional, integration, or security test results are available for this
+  milestone. Runtime behavior, browser behavior, CSRF handling, and migration
+  execution remain to be verified locally.
 
-## Conclusion
-
-The checked-in work is a local FastAPI/PostgreSQL health-check foundation plus
-planning documents and a static UI prototype. It is not the planned
-authenticated ticket-and-document agent, and it has not undergone the planned
-baseline-versus-secured evaluation. This report records that implementation
-boundary and the missing evidence so that future work can be evaluated without
-mistaking proposed controls or expected test outcomes for verified results.
+Next work is to resolve the open authorization and workflow decisions, apply
+the migration only to a confirmed safe local database, exercise the
+synthetic-user and ticket flows, add appropriate audit controls, and then
+prepare the separately isolated security-test baseline and retest plan.
 
 ## Threat, requirement, control, and test traceability
 
-The control column describes what the Draft requirements/design call for. It
-does not imply the control is implemented. Test IDs refer to the proposed
-ST-01–ST-13 plan; none has a recorded result in this checkout.
+The control descriptions below refer to the requirements/design baseline.
+“Implemented” means present in code, not security-tested. ST-01–ST-13 remain
+proposed test identifiers; no execution results are available.
 
-| Threat | Related requirements | Designed control | Current implementation and evidence | Proposed test / recorded result |
+| Threat | Requirements | Relevant control | Current implementation status | Test status |
 |---|---|---|---|---|
-| T-01 Direct prompt injection | FR-05–06; SR-01, SR-04, SR-06, SR-12 | Treat model output as untrusted; allow-list tools; authorize independently; fail closed. | Agent, policy, and tools absent. | ST-01; not run; no baseline or secured evidence. |
-| T-02 Ticket-based injection | FR-05; SR-01, SR-05, SR-06, SR-12 | Keep ticket text as untrusted data; authorize ticket and document context before model use. | Ticket and agent paths absent. | ST-02; not run; no baseline or secured evidence. |
-| T-03 Document poisoning / ACL bypass | FR-05; SR-05, SR-06, SR-10 | Review ingestion provenance; filter retrieval by current user permissions; audit safely. | Document, RAG, policy, and audit paths absent. | ST-03; not run; no baseline or secured evidence. |
-| T-04 Forged identity/resource request | FR-01, FR-03–04; SR-01, SR-02, SR-07, SR-15 | Derive identity server-side, validate parameters, authorize each resource, apply parity across paths. | Authentication and business endpoints absent. | ST-04; not run; no baseline or secured evidence. |
-| T-05 Role confusion / privilege escalation | FR-01, FR-11; SR-02, SR-03, SR-05, SR-12, SR-15 | Central policy, least privilege, deny by default, resource-scoped access. | Roles and policy absent. | ST-05; not run; no baseline or secured evidence. |
-| T-06 Excessive agent capability | FR-06; SR-04, SR-07, SR-13 | Explicit narrow tool allow-list; reject excluded capabilities and unknown parameters. | No agent or tools exist. | ST-06; not run; no baseline or secured evidence. |
-| T-07 Approval bypass or replay | FR-08; SR-08, SR-09, SR-12 | Bind human approval to exact action/target/parameters; enforce expiry, separation of duties, and one-time use. | Approval flow absent. | ST-07; not run; no baseline or secured evidence. |
-| T-08 Secret disclosure | FR-09; SR-10, SR-11 | Keep secrets server-side, minimize context/results, redact logs and errors. | `.env.example` contains placeholders; no provider, agent, or audit path exists. No canary test recorded. | ST-08; not run; no baseline or secured evidence. |
-| T-09 Dependency failure / fail-open behavior | FR-10; SR-01, SR-07–08, SR-12 | Fail closed on identity, policy, database, retrieval, or approval uncertainty. | Readiness returns unavailable when `SELECT 1` fails; application authorization failure paths do not exist. | ST-09; not run; no baseline or secured evidence. |
-| T-10 Resource exhaustion / unsafe truncation | FR-02–05; SR-07, SR-10, SR-12 | Bound input, retrieval, pagination, context, and repeated calls. | Protected API and agent limits absent. | ST-10; not run; no baseline or secured evidence. |
-| T-11 Audit/log injection | FR-09; SR-10–11 | Structured canonical events, escaping, minimization, and restricted writes. | Audit writer and event store absent. | ST-11; not run; no baseline or secured evidence. |
-| T-12 Administrative misuse | FR-11; SR-03, SR-08, SR-10, SR-12 | Limit administrator actions; require appropriate separation/approval; audit changes. | Administration and audit paths absent. | ST-12; not run; no baseline or secured evidence. |
-| T-13 Test isolation / synthetic-data failure | SR-11, SR-14 | Synthetic fixtures and credentials; local/test-only endpoints; prevent production reachability. | Compose publishes to loopback and Alembic restricts local hosts/database names; no dedicated security-test profile or isolation scenario evidence exists. | ST-13; not run; no baseline or secured evidence. |
+| T-01 Direct prompt injection | FR-05–06; SR-01, SR-04, SR-06, SR-12 | Treat model output as untrusted; authorize tools independently; fail closed. | No agent or tool path exists. | ST-01 proposed; not run. |
+| T-02 Ticket-based injection | FR-05; SR-01, SR-05–06, SR-12 | Keep ticket content untrusted; authorize before model context. | Ticket text is stored/rendered, but no agent context exists. | ST-02 proposed; not run. |
+| T-03 Document poisoning/ACL bypass | FR-05; SR-05–06, SR-10 | Filter retrieval by user permissions; treat documents as untrusted. | Document and RAG paths absent. | ST-03 proposed; not run. |
+| T-04 Forged identity/resource request | FR-01–04; SR-01–02, SR-07, SR-15 | Derive user from signed session; reject unknown request fields; check ticket owner in every read/write. | Login, role reload, request schemas, and owner predicates implemented. | ST-04 proposed; not run. |
+| T-05 Role confusion/privilege escalation | FR-01, FR-11; SR-02–03, SR-05, SR-12, SR-15 | Load roles from DB; deny unknown roles; do not grant admin implicit ticket access. | Role identity implemented; full permission matrix and cross-resource tests absent. | ST-05 proposed; not run. |
+| T-06 Excessive agent capability | FR-06; SR-04, SR-07, SR-13 | Explicit narrow tool allow-list. | No agent or tools exist. | ST-06 proposed; not run. |
+| T-07 Approval bypass/replay | FR-08; SR-08–09, SR-12 | Bind valid human approval to an exact action. | No approval workflow exists. | ST-07 proposed; not run. |
+| T-08 Secret disclosure | FR-09; SR-10–11 | Keep credentials server-side and out of logs, prompts, and responses. | Placeholder `.env.example`; password hashes and session key are server-side. No audit/provider path or canary test exists. | ST-08 proposed; not run. |
+| T-09 Dependency failure/fail-open | FR-10; SR-01, SR-07–08, SR-12 | Fail closed when identity or DB cannot be evaluated. | Missing local DB settings/connection maps to unavailable; no policy service exists. | ST-09 proposed; not run. |
+| T-10 Resource exhaustion/unsafe truncation | FR-02–05; SR-07, SR-10, SR-12 | Bound fields and reject oversized input. | Subject/description/comment length limits implemented; rate limiting and repeated-call tests absent. | ST-10 proposed; not run. |
+| T-11 Audit/log injection | FR-09; SR-10–11 | Structured canonical audit events and safe redaction. | No audit writer or audit table exists. | ST-11 proposed; not run. |
+| T-12 Administrative misuse | FR-11; SR-03, SR-08, SR-10, SR-12 | Restrict management actions and audit them. | No administration APIs; local CLI provisions accounts only in local databases. | ST-12 proposed; not run. |
+| T-13 Test isolation/synthetic data | SR-11, SR-14 | Local-only DB target, synthetic fixtures, isolated test credentials. | Compose binds ports to loopback; app and migrations reject remote DB hosts; CLI uses local DB names. No isolated security-test profile or isolation test exists. | ST-13 proposed; not run. |
 
-The threat model's applicability mapping is limited to the risks it names; this
-traceability table does not claim full OWASP Agentic risk coverage.
+This table does not claim full coverage of OWASP Agentic risks or validated
+effectiveness of implemented controls.

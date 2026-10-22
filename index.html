@@ -1,28 +1,38 @@
-<<<<<<< Updated upstream
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Document</title>
-</head>
-<body>
-    
-</body>
-
-</html>
-=======
 <!doctype html>
 <html lang="en">
 <head>
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
-	<meta name="description" content="Company X secure support portal prototype">
-	<title>Overview | Company X Secure Support</title>
-	<link rel="stylesheet" href="style.css">
+	<meta name="description" content="Company X secure support portal">
+	<title>Company X Secure Support</title>
+	<link rel="stylesheet" href="/assets/style.css">
+	<script src="/assets/app.js" defer></script>
 </head>
 <body>
-	<div class="app-shell">
+	<main class="auth-shell" id="login-view">
+		<section class="auth-card" aria-labelledby="login-title">
+			<div class="brand-lockup auth-brand">
+				<div class="brand-mark" aria-hidden="true">CX</div>
+				<div>
+					<p class="brand-name">Company X</p>
+					<p class="brand-subtitle">Secure Support</p>
+				</div>
+			</div>
+			<p class="eyebrow">Local synthetic environment</p>
+			<h1 id="login-title">Sign in</h1>
+			<p class="intro-copy">Use an account created for this local development database.</p>
+			<form id="login-form">
+				<label for="login-identity">Identity</label>
+				<input id="login-identity" name="identity_subject" autocomplete="username" required maxlength="255">
+				<label for="login-password">Password</label>
+				<input id="login-password" name="password" type="password" autocomplete="current-password" required maxlength="1024">
+				<button class="primary-button" type="submit">Sign in</button>
+				<p id="login-message" class="form-message" role="alert" aria-live="polite"></p>
+			</form>
+		</section>
+	</main>
+
+	<div class="app-shell" id="app-shell" hidden>
 		<aside class="sidebar" aria-label="Primary navigation">
 			<div class="brand-lockup">
 				<div class="brand-mark" aria-hidden="true">CX</div>
@@ -31,136 +41,106 @@
 					<p class="brand-subtitle">Secure Support</p>
 				</div>
 			</div>
-
 			<nav class="primary-nav" aria-label="Portal sections">
 				<p class="nav-label">Workspace</p>
-				<a class="nav-link is-active" href="#overview" aria-current="page">
-					<span class="nav-icon" aria-hidden="true">⌂</span> Overview
-				</a>
-				<a class="nav-link" href="#tickets"><span class="nav-icon" aria-hidden="true">▤</span> Tickets <span class="nav-count">12</span></a>
-				<a class="nav-link" href="#documents"><span class="nav-icon" aria-hidden="true">▧</span> Documents</a>
-				<a class="nav-link" href="#access-requests"><span class="nav-icon" aria-hidden="true">♢</span> Access Requests <span class="nav-count nav-count-accent">4</span></a>
-				<a class="nav-link" href="#audit-log"><span class="nav-icon" aria-hidden="true">◷</span> Audit Log</a>
+				<a class="nav-link is-active" href="#overview" aria-current="page"><span class="nav-icon" aria-hidden="true">⌂</span> Overview</a>
+				<a class="nav-link" href="#tickets"><span class="nav-icon" aria-hidden="true">▤</span> Tickets</a>
 			</nav>
-
 			<div class="sidebar-footer">
 				<div class="prototype-note">
 					<span class="status-dot" aria-hidden="true"></span>
-					<div>
-						<strong>Prototype environment</strong>
-						<span>Sample data only</span>
-					</div>
+					<div><strong>Local development</strong><span>Synthetic users and tickets</span></div>
 				</div>
-				<p class="sidebar-version">P3 / Internal operations</p>
+				<p class="sidebar-version">P3 / Support workspace</p>
 			</div>
 		</aside>
 
 		<main class="main-content" id="overview">
 			<header class="topbar">
-				<div class="mobile-brand">
-					<div class="brand-mark" aria-hidden="true">CX</div>
-					<span>Secure Support</span>
-				</div>
-				<div class="breadcrumb"><span>Workspace</span><span aria-hidden="true">/</span><strong>Overview</strong></div>
+				<div class="mobile-brand"><div class="brand-mark" aria-hidden="true">CX</div><span>Secure Support</span></div>
+				<div class="breadcrumb"><span>Workspace</span><span aria-hidden="true">/</span><strong>Tickets</strong></div>
 				<div class="topbar-actions">
-					<form class="search-form" role="search">
-						<label class="sr-only" for="portal-search">Search portal</label>
+					<form class="search-form" id="ticket-search-form" role="search">
+						<label class="sr-only" for="ticket-search">Filter your tickets</label>
 						<span class="search-icon" aria-hidden="true">⌕</span>
-						<input id="portal-search" type="search" placeholder="Search tickets, docs...">
-						<kbd>⌘ K</kbd>
+						<input id="ticket-search" type="search" placeholder="Filter your tickets...">
 					</form>
-					<a class="notification-button" href="#audit-log" aria-label="View notifications, 3 unread">
-						<span aria-hidden="true">♧</span><i aria-hidden="true"></i>
-					</a>
-					<a class="user-menu" href="#profile" aria-label="View profile for Alice Jensen">
-						<span class="avatar avatar-teal">AJ</span>
-						<span class="user-details"><strong>Alice Jensen</strong><small>Security Operations</small></span>
-						<span class="chevron" aria-hidden="true">⌄</span>
-					</a>
+					<div class="user-menu">
+						<span class="avatar avatar-teal" id="user-avatar" aria-hidden="true">?</span>
+						<div class="user-details"><strong id="user-name">Loading</strong><small id="user-role"></small></div>
+						<button class="logout-button" id="logout-button" type="button">Log out</button>
+					</div>
 				</div>
 			</header>
 
 			<div class="content-wrap">
-				<section class="page-intro" aria-labelledby="page-title">
+				<section class="page-intro">
 					<div>
-						<p class="eyebrow">Thursday, October 8, 2026 <span class="eyebrow-dot"></span> Internal portal</p>
-						<h1 id="page-title">Good morning, Alice</h1>
-						<p class="intro-copy">Here’s the current pulse of support and security operations.</p>
+						<p class="eyebrow">Support workspace</p>
+						<h1>Welcome, <span id="welcome-name">there</span></h1>
+						<p class="intro-copy">Create and manage the tickets assigned to your account.</p>
 					</div>
-					<div class="prototype-badge"><span class="badge-dot"></span> Prototype · Synthetic data</div>
+					<span class="prototype-badge"><span class="badge-dot" aria-hidden="true"></span> Local synthetic data</span>
 				</section>
+				<p class="app-message" id="app-message" role="status" aria-live="polite"></p>
 
-				<section class="summary-grid" aria-label="Workspace summary">
-					<article class="summary-card">
-						<div class="summary-top"><span class="summary-label">Open tickets</span><span class="summary-icon summary-icon-teal" aria-hidden="true">▤</span></div>
-						<strong class="summary-value">24</strong>
-						<p class="summary-detail"><span class="trend-up">↑ 8.4%</span> <span>from last week</span></p>
-					</article>
-					<article class="summary-card">
-						<div class="summary-top"><span class="summary-label">Pending access requests</span><span class="summary-icon summary-icon-amber" aria-hidden="true">♢</span></div>
-						<strong class="summary-value">04</strong>
-						<p class="summary-detail"><span class="trend-neutral">2 due today</span> <span>requiring review</span></p>
-					</article>
-					<article class="summary-card">
-						<div class="summary-top"><span class="summary-label">Security events</span><span class="summary-icon summary-icon-slate" aria-hidden="true">◷</span></div>
-						<strong class="summary-value">138</strong>
-						<p class="summary-detail"><span class="trend-down">↓ 3.1%</span> <span>in the last 24 hours</span></p>
-					</article>
+				<section class="summary-grid" aria-label="Your ticket summary">
+					<article class="summary-card"><div class="summary-top"><span class="summary-label">Your tickets</span><span class="summary-icon summary-icon-teal" aria-hidden="true">▤</span></div><strong class="summary-value" id="ticket-count">—</strong><p class="summary-detail">Tickets owned by your account</p></article>
+					<article class="summary-card"><div class="summary-top"><span class="summary-label">Open</span><span class="summary-icon summary-icon-amber" aria-hidden="true">◷</span></div><strong class="summary-value" id="open-count">—</strong><p class="summary-detail">Current open tickets</p></article>
+					<article class="summary-card"><div class="summary-top"><span class="summary-label">Your role</span><span class="summary-icon summary-icon-slate" aria-hidden="true">♙</span></div><strong class="summary-value summary-role" id="role-count">—</strong><p class="summary-detail">Resolved from your account</p></article>
 				</section>
 
 				<div class="dashboard-grid">
 					<section class="panel tickets-panel" id="tickets" aria-labelledby="tickets-title">
-						<div class="panel-header">
-							<div><p class="section-kicker">Support queue</p><h2 id="tickets-title">Recent tickets</h2></div>
-							<a class="text-link" href="#tickets">View all tickets <span aria-hidden="true">→</span></a>
-						</div>
+						<div class="panel-header"><div><p class="section-kicker">My queue</p><h2 id="tickets-title">Your tickets</h2></div><span class="text-muted" id="ticket-load-state">Loading…</span></div>
 						<div class="table-wrap">
 							<table>
-								<caption class="sr-only">Recent support tickets</caption>
-								<thead><tr><th scope="col">Ticket</th><th scope="col">Subject</th><th scope="col">Requester</th><th scope="col">Department</th><th scope="col">Priority</th><th scope="col">Status</th><th scope="col">Updated</th></tr></thead>
-								<tbody>
-									<tr><td><a class="ticket-id" href="#ticket-sx-1048">SX-1048</a></td><td><strong>VPN access after device refresh</strong><span class="cell-note">User-submitted request</span></td><td>Bob Hansen</td><td>Finance</td><td><span class="priority priority-high">High</span></td><td><span class="status status-progress">In progress</span></td><td>12 min ago</td></tr>
-									<tr><td><a class="ticket-id" href="#ticket-sx-1047">SX-1047</a></td><td><strong>Shared drive permission review</strong><span class="cell-note">User-submitted request</span></td><td>Charlie Ahmed</td><td>Legal</td><td><span class="priority priority-medium">Medium</span></td><td><span class="status status-open">Open</span></td><td>38 min ago</td></tr>
-									<tr><td><a class="ticket-id" href="#ticket-sx-1044">SX-1044</a></td><td><strong>New starter laptop enrollment</strong><span class="cell-note">User-submitted request</span></td><td>Alice Jensen</td><td>People</td><td><span class="priority priority-low">Low</span></td><td><span class="status status-waiting">Waiting</span></td><td>1 hr ago</td></tr>
-									<tr><td><a class="ticket-id" href="#ticket-sx-1041">SX-1041</a></td><td><strong>Suspicious calendar invite</strong><span class="cell-note">User-submitted request</span></td><td>Bob Hansen</td><td>Finance</td><td><span class="priority priority-high">High</span></td><td><span class="status status-resolved">Resolved</span></td><td>3 hrs ago</td></tr>
-								</tbody>
+								<caption class="sr-only">Tickets owned by your account</caption>
+								<thead><tr><th scope="col">Ticket</th><th scope="col">Subject</th><th scope="col">Status</th><th scope="col">Created</th></tr></thead>
+								<tbody id="ticket-rows"></tbody>
 							</table>
 						</div>
+						<p class="panel-empty" id="ticket-empty" hidden>No tickets yet. Create one to get started.</p>
 					</section>
 
-					<section class="panel access-panel" id="access-requests" aria-labelledby="access-title">
-						<div class="panel-header"><div><p class="section-kicker">Governance</p><h2 id="access-title">Access requests</h2></div><a class="icon-link" href="#access-requests" aria-label="View all access requests">•••</a></div>
-						<p class="panel-description">Requests awaiting approval</p>
-						<ul class="request-list">
-							<li><span class="avatar avatar-purple">BA</span><div class="request-copy"><strong>Bob Hansen</strong><span>Production VPN · Finance</span></div><span class="pending-label">Pending</span></li>
-							<li><span class="avatar avatar-orange">CA</span><div class="request-copy"><strong>Charlie Ahmed</strong><span>Legal archive · Legal</span></div><span class="pending-label">Pending</span></li>
-							<li><span class="avatar avatar-blue">LM</span><div class="request-copy"><strong>Leah Morgan</strong><span>Analytics workspace · Product</span></div><span class="pending-label">Pending</span></li>
-							<li><span class="avatar avatar-pink">JK</span><div class="request-copy"><strong>Jon Kim</strong><span>Incident console · Engineering</span></div><span class="pending-label">Pending</span></li>
-						</ul>
-						<a class="outline-button" href="#access-requests">Review all requests <span aria-hidden="true">→</span></a>
+					<section class="panel create-panel" aria-labelledby="create-title">
+						<div class="panel-header"><div><p class="section-kicker">New request</p><h2 id="create-title">Create a ticket</h2></div></div>
+						<form class="panel-form" id="ticket-form">
+							<label for="ticket-subject">Subject</label>
+							<input id="ticket-subject" name="subject" maxlength="200" required>
+							<label for="ticket-description">Description</label>
+							<textarea id="ticket-description" name="description" rows="5" maxlength="10000" required></textarea>
+							<button class="primary-button" id="create-ticket-button" type="submit">Create ticket</button>
+							<p class="form-message" id="ticket-form-message" role="status" aria-live="polite"></p>
+						</form>
 					</section>
 				</div>
 
 				<div class="lower-grid">
-					<section class="panel audit-panel" id="audit-log" aria-labelledby="audit-title">
-						<div class="panel-header"><div><p class="section-kicker">Monitoring</p><h2 id="audit-title">Recent audit events</h2></div><a class="text-link" href="#audit-log">Open audit log <span aria-hidden="true">→</span></a></div>
-						<ul class="audit-list">
-							<li><span class="event-mark event-allow" aria-hidden="true">✓</span><div><strong>Access request viewed</strong><span>Bob Hansen reviewed by Alice Jensen</span></div><span class="event-result allow-label">Allowed</span><time datetime="2026-10-08T09:42">09:42</time></li>
-							<li><span class="event-mark event-deny" aria-hidden="true">×</span><div><strong>Unrecognized sign-in blocked</strong><span>Device fingerprint did not match policy</span></div><span class="event-result deny-label">Denied</span><time datetime="2026-10-08T09:18">09:18</time></li>
-							<li><span class="event-mark event-allow" aria-hidden="true">✓</span><div><strong>Document downloaded</strong><span>“Q4 incident review” · Charlie Ahmed</span></div><span class="event-result allow-label">Allowed</span><time datetime="2026-10-08T08:55">08:55</time></li>
-						</ul>
+					<section class="panel detail-panel" aria-labelledby="detail-title">
+						<div class="panel-header"><div><p class="section-kicker">Ticket details</p><h2 id="detail-title">Select a ticket</h2></div></div>
+						<div class="ticket-detail-content" id="ticket-detail-content"><p class="panel-empty">Choose a ticket from your queue to view its details and comments.</p></div>
+						<form class="panel-form comment-form" id="comment-form" hidden>
+							<label for="comment-body">Add a comment</label>
+							<textarea id="comment-body" name="body" rows="3" maxlength="5000" required></textarea>
+							<button class="primary-button" type="submit">Add comment</button>
+						</form>
 					</section>
-					<section class="panel documents-panel" id="documents" aria-labelledby="documents-title">
-						<div class="panel-header"><div><p class="section-kicker">Knowledge base</p><h2 id="documents-title">Documents</h2></div><a class="icon-link" href="#documents" aria-label="More document options">•••</a></div>
-						<div class="empty-state"><span class="empty-icon" aria-hidden="true">▧</span><strong>Document index preview</strong><p>Document results will appear here in the full portal.</p><a class="text-link" href="#documents">Browse documents <span aria-hidden="true">→</span></a></div>
+
+					<section class="panel status-panel" aria-labelledby="status-title">
+						<div class="panel-header"><div><p class="section-kicker">Workflow</p><h2 id="status-title">Ticket status</h2></div></div>
+						<div class="status-content">
+							<p>Current status: <strong id="current-status">—</strong></p>
+							<label for="next-status">Change status</label>
+							<select id="next-status" disabled><option>No transitions configured</option></select>
+							<button class="outline-button status-button" id="change-status-button" type="button" disabled>Change status</button>
+							<p class="text-muted">The project design does not define an approved status transition map. Changes are disabled and the API rejects them without changing ticket data.</p>
+						</div>
 					</section>
 				</div>
-
-				<footer class="page-footer"><span>Company X Secure Support</span><span>Static prototype · No live controls or connected systems</span></footer>
+				<footer class="page-footer"><span>Company X Secure Support</span><span>Local development · Synthetic data only</span></footer>
 			</div>
 		</main>
 	</div>
 </body>
 </html>
-
->>>>>>> Stashed changes

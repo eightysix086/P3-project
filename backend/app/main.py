@@ -1,14 +1,74 @@
-"""P3's minimal HTTP entry point."""
+"""P3 local support application entry point."""
 
-from fastapi import FastAPI, Response, status
+import os
+from pathlib import Path
+
+from fastapi import FastAPI, Request, Response, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.sessions import SessionMiddleware
 
 from app.database import database_is_ready
+from app.auth import router as auth_router
+from app.tickets import router as tickets_router
+
+
+session_secret = os.environ.get("SESSION_SECRET", "")
+if len(session_secret) < 32 or "replace_with" in session_secret.lower():
+    raise RuntimeError("Set SESSION_SECRET to a random local value of at least 32 characters.")
+
+secure_cookie_value = os.environ.get("SESSION_COOKIE_SECURE", "false").lower()
+if secure_cookie_value not in {"true", "false"}:
+    raise RuntimeError("SESSION_COOKIE_SECURE must be true or false.")
+
+static_directory = Path(
+    os.environ.get("P3_STATIC_DIR", str(Path(__file__).resolve().parents[2]))
+).resolve()
+if not (static_directory / "index.html").is_file():
+    raise RuntimeError("The P3 web interface files are not available.")
 
 app = FastAPI(
-    title="P3 Foundation API",
-    description="Minimal local API and PostgreSQL connectivity foundation.",
-    version="0.1.0",
+    title="P3 Support API",
+    description="Local synthetic-user authentication and owner-scoped tickets.",
+    version="0.2.0",
 )
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=session_secret,
+    session_cookie="p3_session",
+    max_age=8 * 60 * 60,
+    same_site="lax",
+    https_only=secure_cookie_value == "true",
+)
+app.include_router(auth_router)
+app.include_router(tickets_router)
+app.mount("/assets", StaticFiles(directory=static_directory), name="assets")
+
+
+@app.middleware("http")
+async def disable_private_api_caching(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith(("/auth/", "/tickets")):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.exception_handler(RequestValidationError)
+def validation_error_handler(
+    _request: Request,
+    _exception: RequestValidationError,
+) -> JSONResponse:
+    """Avoid echoing invalid request values such as submitted passwords."""
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        content={"detail": "Invalid request fields."},
+    )
+
+
+@app.get("/", include_in_schema=False)
+def web_interface() -> FileResponse:
+    return FileResponse(static_directory / "index.html")
 
 
 @app.get("/health/live", tags=["health"])

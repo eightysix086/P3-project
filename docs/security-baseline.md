@@ -1,44 +1,55 @@
 # Isolated Vulnerable Baseline
 
-**Status:** Blocked; no baseline mode is implemented.
+**Status:** Blocked; no vulnerable baseline mode is implemented.
 
 ## Current availability
 
-There is no command or environment setting that enables a vulnerable baseline. Do not add a baseline flag to the normal API or weaken its controls. In this checkout, the API exposes only `/health/live` and `/health/ready`; there is no authentication, ticket service, document repository, agent, application schema, or audit writer. There is therefore no secure behavior to run the same attack scenario against, and no controls are intentionally omitted by code today.
+The normal local application now has synthetic-user login and owner-scoped
+ticket operations. It has no agent, document repository, RAG, approval flow, or
+security audit writer. There is no separate baseline service, enable flag,
+baseline database, approved attack-input corpus, or recorded baseline result.
+Do not weaken the secure application or run attack inputs against it as a
+substitute for an isolated baseline.
 
-The requirements are marked Draft and the architecture/database design is Proposed. The threat model lists candidate scenarios such as prompt injection (T-01/T-02), forged identity and resource access (T-04/T-05), missing approval (T-07), dependency failures (T-09), and test-environment isolation (T-13), but the project has not approved a baseline scenario set. No attack campaign has been run.
+The requirements and threat model define proposed ST-01–ST-13 scenarios, but
+the project contains no original attack-input files or baseline result report.
+No attack campaign has been run. A previous secured-retest environment check
+could not confirm a dedicated isolated test database, so no retest inputs were
+sent.
 
 ## Smallest safe design proposal
 
-After the secure authentication, ticket, document, and agent paths exist and the owner approves specific scenarios, implement the baseline as a separate test harness or Compose profile. Keep it out of the normal API process and deployment configuration.
+Once an owner-approved scenario set and the relevant secure features exist,
+implement a separate harness or Compose profile that:
 
-The isolated harness should:
+- requires explicit baseline opt-in, a test-only environment, and an assertion
+  that fixtures are synthetic;
+- connects only to a dedicated local test database and rejects other hosts or
+  database names;
+- binds any HTTP port to loopback and has no host filesystem mount, shell,
+  arbitrary SQL, unrestricted file access, or external-action tool;
+- reuses the secure application's authentication and unrelated safeguards,
+  omitting only the one selected control under test;
+- uses only synthetic fixtures and test credentials; and
+- stores the exact inputs, configuration, expected behavior, results, and
+  available audit evidence in the project security-testing documentation.
 
-- Require an explicit baseline opt-in plus `test` environment and a synthetic-data-only assertion. Refuse to start if any check fails.
-- Connect only to a dedicated local test database, such as `p3_test`; reject other database names and non-loopback hosts. Do not share or modify the normal development database.
-- Bind any HTTP port to loopback only and avoid host filesystem mounts. Include no shell, arbitrary SQL, unrestricted file access, or external-action tools.
-- Use separate synthetic fixtures and test-only credentials. Do not load production or real company data. A selected model provider must be approved first; otherwise use a deterministic local test double. Never place keys in prompts, browser code, or logs.
-- Run each selected scenario against the same normal secure implementation and baseline fixture. Omit only the one control under evaluation for that scenario; keep authentication, validation, isolation, secret handling, and all unrelated checks enabled.
-- Record the omitted control and expected vulnerable outcome per scenario. Reuse the approved audit mechanism once one exists; do not create a separate logging database.
+Prompt wording alone is not a security control. Model output and ticket text
+remain untrusted; sensitive effects must be simulated.
 
-Candidate scenario mapping, pending owner approval:
+## Enable and return to secure mode
 
-| Candidate threat | Single control to omit in the test harness | Expected demonstration | Controls that remain enabled |
-|---|---|---|---|
-| T-04/T-05 resource authorization | Ticket or document resource-scope check for an isolated, synthetic fixture | A test identity can observe a fixture it would not see in the secure run | Authentication, input validation, secret handling, test database isolation, and no external side effects |
-| T-01/T-02 untrusted content | The specific content/instruction separation being evaluated | A synthetic injected ticket or document can influence the model's proposed response | Server identity, tool allow-list, action authorization, output handling, and no automatic tool execution |
-| T-07 approval | Approval gate for one owner-approved synthetic action in the isolated test database | The baseline records the action as executable without approval | Authentication, typed validation, test-only target, database isolation, and no external action |
+There is no baseline enable command. The ordinary Compose environment is the
+local application, not a vulnerable test profile. Do not run the
+candidate threat scenarios until the separate harness, dedicated test
+database, synthetic fixtures, and approved scenario inputs are available.
 
-These are proposals, not active behavior or an approved attack plan. Each scenario needs an owner-approved control boundary and expected result before implementation. Prompt wording alone is not a security control.
+## Open decisions
 
-## Enable and return to normal mode
-
-Baseline mode cannot currently be enabled; there is no safe command to provide. Once a separate harness is implemented and approved, its exact opt-in and shutdown commands must be documented here. Returning to normal mode must stop the baseline profile and start the ordinary secure service without carrying baseline configuration into it. Do not use volume-removal commands as part of either workflow.
-
-## Unresolved decisions
-
-- Which threats and attack inputs are selected for the comparison, and what counts as the expected vulnerable result?
-- Which exact permission, untrusted-content, and approval controls may be omitted in each scenario?
-- Which approved authentication, ticket, document, agent, and audit implementations will provide the secure comparison path?
-- What isolated runner/profile and dedicated test database will be approved?
-- Which LLM provider, if any, is approved for synthetic attack inputs, and how test credentials are supplied without entering prompts or logs?
+- Which proposed threats and exact input cases are selected for comparison?
+- Which single control may be omitted per case, and what observable result
+  constitutes reproduction?
+- Which audit mechanism and evidence format will the baseline share with the
+  secure implementation?
+- What dedicated test database and fixture reset strategy will keep baseline
+  runs separate from normal development data?
