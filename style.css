@@ -23,7 +23,7 @@
 html { scroll-behavior: smooth; }
 body { margin: 0; background: var(--canvas); color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 14px; line-height: 1.45; }
 a { color: inherit; text-decoration: none; }
-button, input { font: inherit; }
+button, input, select, textarea { font: inherit; }
 .sr-only { clip: rect(0, 0, 0, 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
 
 .app-shell { display: flex; min-height: 100vh; }
@@ -166,4 +166,77 @@ th:first-child, td:first-child { padding-left: 22px; }.ticket-id { color: var(--
 	.panel-empty { padding-left: 16px; padding-right: 16px; }
 	.comment-form { margin-left: 16px; margin-right: 16px; }
 	.status-content, .create-panel .panel-form { padding-left: 16px; padding-right: 16px; }
+}
+
+.auth-shell { background: radial-gradient(ellipse at 50% 0%, #e4f2f1 0, var(--canvas) 58%); }
+.auth-card-demo { max-width: 920px; padding: clamp(24px, 4vw, 46px); }
+.auth-card-demo .auth-brand { margin-bottom: 30px; }
+.auth-card-demo .brand-name { color: var(--navy-900); }
+.auth-card-demo h1 { font-size: clamp(26px, 3vw, 34px); letter-spacing: -.04em; }
+.auth-card-demo .intro-copy { max-width: 620px; }
+.demo-account-grid { display: grid; gap: 14px; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 22px 0 14px; }
+.demo-account-card { background: linear-gradient(160deg, #fff 35%, #f8fbfb); border: 1px solid #dce6e9; border-radius: 8px; color: var(--ink); cursor: pointer; display: flex; flex-direction: column; min-height: 218px; padding: 17px; text-align: left; transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease; width: 100%; }
+.demo-account-card:hover { border-color: #9bc9c6; box-shadow: 0 8px 20px rgba(20, 67, 78, .08); transform: translateY(-2px); }
+.demo-account-card[aria-pressed="true"] { background: linear-gradient(150deg, #f2fbfa, #fff); border-color: var(--teal); box-shadow: 0 0 0 3px rgba(8,127,125,.11); }
+.demo-account-top { align-items: center; display: flex; justify-content: space-between; margin-bottom: 17px; }
+.demo-account-mark { align-items: center; border-radius: 9px; display: inline-flex; font-size: 13px; font-weight: 750; height: 37px; justify-content: center; width: 37px; }
+.demo-mark-employee { background: var(--teal-soft); color: var(--teal); }
+.demo-mark-admin { background: #e9e1f5; color: #7051a1; }
+.demo-mark-support { background: #dfeafb; color: #3d6ea0; }
+.role-chip { background: #f0f4f5; border-radius: 20px; color: #607783; font-size: 10px; font-weight: 700; padding: 5px 8px; }
+.demo-account-name { color: var(--navy-900); font-size: 14px; font-weight: 700; }
+.demo-account-description { color: var(--muted); font-size: 11px; line-height: 1.5; margin-top: 7px; }
+.demo-account-identity { border-top: 1px solid #e9eff1; color: #718791; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; margin-top: auto; padding-top: 13px; }
+.demo-scope-note { background: #f5f8f8; border: 1px solid #e6edef; border-radius: 5px; color: #657985; font-size: 11px; line-height: 1.55; margin: 0 0 21px; padding: 10px 12px; }
+.demo-scope-note strong { color: var(--navy-700); }
+.auth-card-demo form { max-width: 560px; }
+.auth-card-demo form label { margin-top: 3px; }
+.auth-card-demo form button { margin-top: 3px; }
+.auth-card-demo form .form-message { margin-bottom: 0; }
+@media (max-width: 640px) {
+	.auth-shell { align-items: flex-start; padding: 16px; }
+	.demo-account-grid { grid-template-columns: 1fr; }
+	.demo-account-card { min-height: 0; }
+	.demo-account-top { margin-bottom: 12px; }
+	.demo-account-identity { margin-top: 12px; }
+}
+
+@media (min-width: 641px) and (max-width: 960px) {
+	.demo-account-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.admin-panel, .approver-panel { margin-bottom: 18px; }
+.admin-create-form { padding: 0 22px 18px; }
+.admin-create-grid { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.admin-create-grid > div { display: flex; flex-direction: column; gap: 7px; }
+.admin-create-grid select, .account-actions select { background: #fff; border: 1px solid #cfd9de; border-radius: 4px; color: var(--ink); min-height: 40px; padding: 8px 10px; }
+.generated-password { background: #f5f8f8; border: 1px solid #dfe8ea; border-radius: 5px; margin-top: 8px; padding: 12px; }
+.generated-password p { color: var(--muted); font-size: 11px; margin-bottom: 8px; }
+.generated-password-value { background: #fff; border: 1px solid #dce5e8; border-radius: 4px; color: var(--navy-900); display: block; font-size: 13px; overflow-wrap: anywhere; padding: 10px; user-select: all; }
+.account-list { border-top: 1px solid var(--line); }
+.account-card { align-items: center; border-bottom: 1px solid #edf1f3; display: flex; gap: 20px; justify-content: space-between; padding: 15px 22px; }
+.account-info { align-items: flex-start; display: flex; flex: 1; flex-wrap: wrap; gap: 7px 10px; min-width: 0; }
+.account-info strong { color: var(--ink); font-size: 12px; width: 100%; }
+.account-info > span:nth-child(2) { color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; }
+.account-state { color: var(--red); font-size: 10px; font-weight: 700; padding: 4px 7px; }
+.account-state.is-active { color: var(--green); }
+.account-actions { align-items: center; display: flex; flex: 0 0 auto; gap: 8px; }
+.account-actions select { min-width: 145px; }
+.account-action-button { display: inline-flex; margin: 0; min-height: 36px; white-space: nowrap; }
+.account-action-button:disabled { color: var(--subtle); cursor: not-allowed; }
+.role-limitation { background: #f8fafb; border-top: 1px solid var(--line); padding: 22px; }
+.role-limitation strong { color: var(--navy-900); font-size: 13px; }
+.role-limitation p { color: var(--muted); font-size: 12px; line-height: 1.6; margin: 6px 0 0; max-width: 680px; }
+
+@media (max-width: 900px) {
+	.admin-create-grid { grid-template-columns: 1fr; }
+	.account-card { align-items: flex-start; flex-direction: column; gap: 12px; }
+	.account-actions { flex-wrap: wrap; width: 100%; }
+}
+
+@media (max-width: 560px) {
+	.admin-create-form { padding-left: 16px; padding-right: 16px; }
+	.account-card { padding-left: 16px; padding-right: 16px; }
+	.account-actions select { flex: 1 1 100%; }
+	.account-action-button { flex: 1 1 auto; justify-content: center; }
 }

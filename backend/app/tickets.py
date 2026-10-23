@@ -1,13 +1,22 @@
-"""Owner-scoped support ticket endpoints."""
+"""Permission- and resource-scoped support ticket endpoints."""
 
 from typing import Annotated, Any
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, Header, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from app.auth import CurrentUser, require_csrf
 from app.database import database_session
+from app.policy import (
+    TICKET_COMMENT_OWN,
+    TICKET_COMMENT_SYNTHETIC,
+    TICKET_CREATE_OWN,
+    TICKET_READ_OWN,
+    TICKET_READ_SYNTHETIC,
+    has_permission,
+    require_permission,
+)
 
 
 router = APIRouter(prefix="/tickets", tags=["tickets"])
@@ -45,26 +54,90 @@ class StatusChange(BaseModel):
     status: StatusValue
 
 
-def _owned_ticket(connection: Any, ticket_id: UUID, owner_id: UUID) -> dict[str, Any] | None:
-    return connection.execute(
-        """
-        SELECT ticket_id, ticket_number, subject, description, priority, status,
-               created_at, updated_at
-        FROM tickets
-        WHERE ticket_id = %s AND owner_user_id = %s
-        """,
-        (ticket_id, owner_id),
-    ).fetchone()
+def _ticket_select(connection: Any, ticket_id: UUID, user: dict[str, Any]) -> dict[str, Any] | None:
+    if has_permission(user, TICKET_READ_SYNTHETIC):
+        if has_permission(user, TICKET_READ_OWN):
+            return connection.execute(
+                """
+                SELECT t.ticket_id, t.ticket_number, t.subject, t.description,
+                       t.priority, t.status, t.created_at, t.updated_at,
+                       owner.display_name AS owner_name
+                FROM tickets AS t
+                JOIN users AS owner ON owner.user_id = t.owner_user_id
+                WHERE t.ticket_id = %s
+                  AND (owner.is_synthetic OR t.owner_user_id = %s)
+                """,
+                (ticket_id, user["user_id_value"]),
+            ).fetchone()
+        return connection.execute(
+            """
+            SELECT t.ticket_id, t.ticket_number, t.subject, t.description,
+                   t.priority, t.status, t.created_at, t.updated_at,
+                   owner.display_name AS owner_name
+            FROM tickets AS t
+            JOIN users AS owner ON owner.user_id = t.owner_user_id
+            WHERE t.ticket_id = %s AND owner.is_synthetic
+            """,
+            (ticket_id,),
+        ).fetchone()
+    if has_permission(user, TICKET_READ_OWN):
+        return connection.execute(
+            """
+            SELECT t.ticket_id, t.ticket_number, t.subject, t.description,
+                   t.priority, t.status, t.created_at, t.updated_at,
+                   owner.display_name AS owner_name
+            FROM tickets AS t
+            JOIN users AS owner ON owner.user_id = t.owner_user_id
+            WHERE t.ticket_id = %s AND t.owner_user_id = %s
+            """,
+            (ticket_id, user["user_id_value"]),
+        ).fetchone()
+    require_permission(user, TICKET_READ_OWN)
+    return None
+
+
+def _ticket_comment_scope(connection: Any, ticket_id: UUID, user: dict[str, Any]) -> bool:
+    if has_permission(user, TICKET_COMMENT_SYNTHETIC):
+        if has_permission(user, TICKET_COMMENT_OWN):
+            row = connection.execute(
+                """
+                SELECT 1
+                FROM tickets AS t
+                JOIN users AS owner ON owner.user_id = t.owner_user_id
+                WHERE t.ticket_id = %s
+                  AND (owner.is_synthetic OR t.owner_user_id = %s)
+                """,
+                (ticket_id, user["user_id_value"]),
+            ).fetchone()
+            return row is not None
+        row = connection.execute(
+            """
+            SELECT 1
+            FROM tickets AS t
+            JOIN users AS owner ON owner.user_id = t.owner_user_id
+            WHERE t.ticket_id = %s AND owner.is_synthetic
+            """,
+            (ticket_id,),
+        ).fetchone()
+        return row is not None
+    if has_permission(user, TICKET_COMMENT_OWN):
+        row = connection.execute(
+            """
+            SELECT 1 FROM tickets
+            WHERE ticket_id = %s AND owner_user_id = %s
+            """,
+            (ticket_id, user["user_id_value"]),
+        ).fetchone()
+        return row is not None
+    require_permission(user, TICKET_COMMENT_OWN)
+    return False
 
 
 def _ticket_response(row: dict[str, Any]) -> dict[str, Any]:
     return {**row, "allowed_status_transitions": []}
 
 
-def _ensure_csrf(
-    request: Request,
-    x_csrf_token: str | None,
-) -> None:
+def _ensure_csrf(request: Request, x_csrf_token: str | None) -> None:
     require_csrf(request, x_csrf_token)
 
 
@@ -75,6 +148,7 @@ def create_ticket(
     user: CurrentUser,
     x_csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
 ) -> dict[str, Any]:
+    require_permission(user, TICKET_CREATE_OWN)
     _ensure_csrf(request, x_csrf_token)
     ticket_id = uuid4()
     ticket_number = f"P3-{ticket_id.hex[:12].upper()}"
@@ -98,41 +172,82 @@ def create_ticket(
                 payload.description,
             ),
         ).fetchone()
+        row["owner_name"] = user["display_name"]
     return _ticket_response(row)
 
 
 @router.get("")
 def list_tickets(user: CurrentUser) -> dict[str, list[dict[str, Any]]]:
-    with database_session() as connection:
-        rows = connection.execute(
+    if has_permission(user, TICKET_READ_SYNTHETIC):
+        if has_permission(user, TICKET_READ_OWN):
+            query = """
+                SELECT t.ticket_id, t.ticket_number, t.subject, t.priority, t.status,
+                       t.created_at, t.updated_at, owner.display_name AS owner_name
+                FROM tickets AS t
+                JOIN users AS owner ON owner.user_id = t.owner_user_id
+                WHERE owner.is_synthetic OR t.owner_user_id = %s
+                ORDER BY t.created_at DESC, t.ticket_id
             """
-            SELECT ticket_id, ticket_number, subject, priority, status,
-                   created_at, updated_at
-            FROM tickets
-            WHERE owner_user_id = %s
-            ORDER BY created_at DESC, ticket_id
-            """,
-            (user["user_id_value"],),
-        ).fetchall()
+            parameters: tuple[Any, ...] = (user["user_id_value"],)
+        else:
+            query = """
+                SELECT t.ticket_id, t.ticket_number, t.subject, t.priority, t.status,
+                       t.created_at, t.updated_at, owner.display_name AS owner_name
+                FROM tickets AS t
+                JOIN users AS owner ON owner.user_id = t.owner_user_id
+                WHERE owner.is_synthetic
+                ORDER BY t.created_at DESC, t.ticket_id
+            """
+            parameters = ()
+    elif has_permission(user, TICKET_READ_OWN):
+        query = """
+            SELECT t.ticket_id, t.ticket_number, t.subject, t.priority, t.status,
+                   t.created_at, t.updated_at, owner.display_name AS owner_name
+            FROM tickets AS t
+            JOIN users AS owner ON owner.user_id = t.owner_user_id
+            WHERE t.owner_user_id = %s
+            ORDER BY t.created_at DESC, t.ticket_id
+        """
+        parameters = (user["user_id_value"],)
+    else:
+        require_permission(user, TICKET_READ_OWN)
+        return {"items": []}
+
+    with database_session() as connection:
+        rows = connection.execute(query, parameters).fetchall()
     return {"items": [_ticket_response(row) for row in rows]}
 
 
 @router.get("/{ticket_id}")
 def get_ticket(ticket_id: UUID, user: CurrentUser) -> dict[str, Any]:
     with database_session() as connection:
-        ticket = _owned_ticket(connection, ticket_id, user["user_id_value"])
+        ticket = _ticket_select(connection, ticket_id, user)
         if not ticket:
             raise HTTPException(status_code=404, detail="Ticket not found.")
-        comments = connection.execute(
-            """
-            SELECT c.comment_id, c.body, c.created_at, u.display_name AS author_name
-            FROM ticket_comments AS c
-            JOIN users AS u ON u.user_id = c.author_user_id
-            WHERE c.ticket_id = %s
-            ORDER BY c.created_at, c.comment_id
-            """,
-            (ticket_id,),
-        ).fetchall()
+        if has_permission(user, TICKET_READ_SYNTHETIC) and not has_permission(
+            user, TICKET_READ_OWN
+        ):
+            comments = connection.execute(
+                """
+                SELECT c.comment_id, c.body, c.created_at, u.display_name AS author_name
+                FROM ticket_comments AS c
+                JOIN users AS u ON u.user_id = c.author_user_id
+                WHERE c.ticket_id = %s AND u.is_synthetic
+                ORDER BY c.created_at, c.comment_id
+                """,
+                (ticket_id,),
+            ).fetchall()
+        else:
+            comments = connection.execute(
+                """
+                SELECT c.comment_id, c.body, c.created_at, u.display_name AS author_name
+                FROM ticket_comments AS c
+                JOIN users AS u ON u.user_id = c.author_user_id
+                WHERE c.ticket_id = %s
+                ORDER BY c.created_at, c.comment_id
+                """,
+                (ticket_id,),
+            ).fetchall()
     return {**_ticket_response(ticket), "comments": comments}
 
 
@@ -146,7 +261,7 @@ def add_comment(
 ) -> dict[str, Any]:
     _ensure_csrf(request, x_csrf_token)
     with database_session() as connection:
-        if not _owned_ticket(connection, ticket_id, user["user_id_value"]):
+        if not _ticket_comment_scope(connection, ticket_id, user):
             raise HTTPException(status_code=404, detail="Ticket not found.")
         comment = connection.execute(
             """
@@ -171,18 +286,13 @@ def add_comment(
 
 @router.patch("/{ticket_id}/status")
 def change_status(
-    ticket_id: UUID,
-    payload: StatusChange,
+    _ticket_id: UUID,
+    _payload: StatusChange,
     request: Request,
-    user: CurrentUser,
+    _user: CurrentUser,
     x_csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
 ) -> None:
     _ensure_csrf(request, x_csrf_token)
-    with database_session() as connection:
-        if not _owned_ticket(connection, ticket_id, user["user_id_value"]):
-            raise HTTPException(status_code=404, detail="Ticket not found.")
-    # The approved design requires a reviewed transition allow-list, but none
-    # is defined in the project documents. Fail closed without changing data.
     raise HTTPException(
         status_code=status.HTTP_409_CONFLICT,
         detail="Ticket status transitions are not configured.",

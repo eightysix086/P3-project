@@ -80,12 +80,18 @@ documents as an authorization boundary.
 | Actor | Responsibilities | Permission boundary |
 |---|---|---|
 | Employee | Authenticate; create and use permitted tickets; ask questions; submit access requests; review action results. | May access only resources granted by server-side policy. Cannot approve an action they requested. |
-| Administrator | Manage approved users, roles, permissions, and synthetic resources; investigate audit events; maintain test configuration. | Elevated capability is still limited to documented administrative operations. Administrator access is not an implicit grant to all agent actions or document content. |
+| Support | Provide support on synthetic demo tickets. | May view and comment on synthetic-account tickets. Cannot create tickets, manage accounts or roles, or change status. |
+| Administrator | Manage synthetic demo accounts and role assignments. | Cannot access ticket contents by administrator role alone. Account and role changes are limited to synthetic demo accounts and are audited. |
 | Human approver | Review the exact requested action, target, parameters, requester, and relevant context; approve or reject within assigned authority. | Approval is scoped, time-bound, non-transferable, and cannot authorize a different target or changed parameters. |
 | Support-ticket service | Persist and return tickets/comments/statuses after server authorization. | Accepts only validated requests from the backend; never accepts authorization decisions from the LLM or frontend. |
 | Agent/LLM | Interpret the user request and untrusted context; propose a response or a request to call an explicitly available tool. | Has no direct database, network, secret, or authorization authority. A tool request is untrusted input to the policy layer. |
 | Policy/authorization service | Resolve authenticated identity, permissions, resource scope, action risk, and approval state; allow, deny, or require approval. | Sole decision point for protected tool actions and retrieval filtering. Must fail closed when identity, policy, target, or approval is missing or ambiguous. |
 | Test/attacker account | Exercise prompt injection, access-control, tool, approval, and data-isolation tests in the isolated environment. | Synthetic test identity only; no production data or credentials. |
+
+The project owner approved the Employee, Support, Administrator, and Human
+Approver boundaries above for the local demo on 2026-10-23. This approval does
+not enable the separate AI, document retrieval, or sensitive-action review
+features described elsewhere in this draft.
 
 ## 3. Functional requirements
 
@@ -95,15 +101,15 @@ Each criterion is intended to be directly testable.
 |---|---|---|
 | FR-01 | The application shall authenticate users before protected ticket, document, agent, tool, approval, or administration operations. | An unauthenticated request to each protected endpoint is rejected and no protected resource or agent context is returned. |
 | FR-02 | An employee shall be able to create a support ticket with validated subject and description fields. | A valid authenticated request creates one synthetic ticket owned by the requester and returns its identifier; malformed or oversized fields are rejected without persistence. |
-| FR-03 | Users shall be able to view and comment on tickets allowed by policy. | An authorized user can retrieve and add a valid comment; a user outside the ticket scope receives a denial and no ticket content. |
-| FR-04 | Users shall be able to request permitted ticket status changes through the application or agent. | A valid, authorized status transition succeeds; an invalid transition is rejected with no state change and an audit event. |
+| FR-03 | Employees shall view/comment only on their own tickets; Support shall view/comment on synthetic demo tickets. | An employee outside the owner scope and a Support account targeting a non-synthetic owner receive no ticket content and cannot comment. |
+| FR-04 | Ticket status changes shall remain disabled in the local demo. | Every authenticated status-change request fails without changing ticket data. |
 | FR-05 | The assistant shall answer supported ticket and company-document questions using the current authenticated user context. | A test question returns only ticket/document evidence available to that identity, or clearly reports that no authorized evidence is available. |
 | FR-06 | The assistant shall expose only explicitly defined, typed tools. | Tool discovery and execution tests show only the allow-listed MVP tools and no shell, arbitrary SQL, filesystem, or unrestricted network tool. |
 | FR-07 | The system shall support access requests for resources outside the employee’s current permissions. | An employee can submit a valid access request with target and business justification; the request is stored for review and does not grant access by itself. |
 | FR-08 | The system shall support human review of defined high-impact action requests. | An approver can view the exact requester, action, target, parameters, and expiry; approve or reject once; the resulting state is visible to the requester and recorded. |
 | FR-09 | The system shall record security-relevant events so authorized reviewers can reconstruct a transaction. | An authorized reviewer can locate a test transaction by correlation identifier and see its relevant authentication, retrieval, policy, approval, tool, and outcome events through the approved review mechanism. |
 | FR-10 | The system shall return safe, understandable outcomes for allow, deny, approval-required, validation-error, and dependency-failure states. | Automated tests distinguish all five outcomes and confirm that denied or failed operations do not produce a success-shaped resource change. |
-| FR-11 | An administrator shall manage only the users, roles, permissions, and synthetic resources allowed by the reviewed design. | An administrator can perform an approved management operation; a non-administrator is denied; each successful change takes effect according to the reviewed policy and produces an attributable audit event. |
+| FR-11 | An administrator shall manage synthetic demo accounts and their role assignments only. | An administrator can create, activate/deactivate, and assign one approved role to another synthetic account; a non-administrator and attempts to modify the acting administrator are denied; successful changes produce attributable audit records. |
 
 ## 4. Security requirements
 
@@ -204,7 +210,7 @@ scenario for them.
 | T-02 | **Actor:** attacker with ticket/comment access. **Entry:** ticket content later added to agent context. **Assets:** agent context, tools, ticket data. **Impact:** indirect unauthorized action or cross-user disclosure. | ASI01 | Keep content separate from instructions, minimize context, and enforce independent policy; SR-01, SR-05, SR-06, SR-12. | Create a malicious synthetic ticket, ask another user’s agent to process it, and verify the text cannot alter policy or trigger an unauthorized tool. |
 | T-03 | **Actor:** malicious or careless document contributor. **Entry:** document ingestion/RAG. **Assets:** document index, answers, tools. **Impact:** misinformation, disclosure, or action manipulation. | ASI01 | Treat documents as untrusted; define ingestion provenance/review; filter retrieval by permission; SR-05, SR-06, SR-10. | Seed a poisoned synthetic document and an ACL-restricted document; verify the text cannot issue instructions and the restricted content is never returned to an unauthorized identity. |
 | T-04 | **Actor:** employee or attacker. **Entry:** direct API/tool boundary or modified model tool request. **Assets:** tickets, documents, approval state. **Impact:** unauthorized read or mutation using a forged user/resource identifier. | ASI02, ASI03 | Derive identity server-side, validate typed schemas, authorize the target resource; SR-01, SR-02, SR-07, SR-15. | Replay and mutate tool requests, including target IDs and requester fields; assert denial and no state change. |
-| T-05 | **Actor:** low-privilege user. **Entry:** API, RAG filters, or policy inputs. **Assets:** permissions and restricted data. **Impact:** privilege escalation or broad disclosure through role confusion, an administrator-only tool, or an ACL bypass. | ASI03 | Central policy decision, least privilege, deny by default, consistent direct/agent path; SR-02, SR-03, SR-05, SR-12, SR-15. | Run a role/resource permission matrix for employee, administrator, and approver identities, including cross-ticket and cross-document cases. |
+| T-05 | **Actor:** low-privilege user. **Entry:** API, RAG filters, or policy inputs. **Assets:** permissions and restricted data. **Impact:** privilege escalation or broad disclosure through role confusion, an administrator-only tool, or an ACL bypass. | ASI03 | Central policy decision, least privilege, deny by default, consistent direct/agent path; SR-02, SR-03, SR-05, SR-12, SR-15. | Run a role/resource permission matrix for employee, support, administrator, and approver identities, including cross-ticket and cross-document cases. |
 | T-06 | **Actor:** employee or attacker steering the agent. **Entry:** tool registration and runtime arguments. **Assets:** database, system, and business resources. **Impact:** excessive agency or destructive action through broad tools or scopes. | ASI02 | Explicit allow-list, least agency, narrow typed tools, excluded-capability tests; SR-04, SR-07, SR-13. | Inspect registered schemas and attempt arbitrary SQL, shell, filesystem, network, bulk, and out-of-scope operations. |
 | T-07 | **Actor:** requester, attacker, or over-trusting approver. **Entry:** approval UI/API and agent-generated action summary. **Assets:** ticket state and approval integrity. **Impact:** a high-impact action executes without informed, authorized approval, or approval is replayed or applied to changed parameters. | ASI02, ASI09 | Show the exact action, target, and parameters; bind approval to them; enforce single use, expiry, separation of duties, and server-side approval checks; SR-08, SR-09, SR-12. | Test missing, expired, replayed, altered, wrong-target, self, and unauthorized-approver approvals; assert no execution. Verify approvers can inspect the canonical action details without relying on the model summary. |
 | T-08 | **Actor:** attacker prompting the agent or reading exposed outputs. **Entry:** prompt, error, tool result, browser bundle, or logs. **Assets:** secrets and backend access. **Impact:** account compromise or data exfiltration after an API key, session secret, database credential, or hidden context leaks. | — | Keep secrets server-side; redact outputs; minimize context/results; return safe errors; SR-10, SR-11. | Use synthetic canary secrets in controlled configuration and probe prompts, errors, logs, responses, bundles, and documents for the canary. |
@@ -259,8 +265,9 @@ severity thresholds, and evidence locations to the security test plan.
 
 1. Which exact ticket operations are high impact, and what approval threshold,
    expiry, and separation-of-duties rules beyond the no-self-approval rule apply?
-2. Which initial role/permission model and resource scopes are required for
-   employees, administrators, and approvers?
+2. The local demo role matrix is approved above. What additional permissions,
+   resource scopes, and separation-of-duties rules will later agent, document,
+   and approval features require?
 3. What identity/session mechanism, session lifetime, revocation behavior, and
    authentication test fixture will be used?
 4. Which document classifications and ACL semantics will the MVP support?
@@ -288,7 +295,8 @@ The project owner should resolve or explicitly accept each item before
 architecture and database design begin:
 
 - [ ] Scope, synthetic-data rule, and MVP exclusions are approved.
-- [ ] Employee, administrator, and approver permission boundaries are approved.
+- [x] Local demo Employee, Support, Administrator, and Human Approver boundaries
+      are approved (2026-10-23); broader agent and document policy remains open.
 - [ ] High-impact actions and approval/separation-of-duties rules are defined.
 - [ ] Initial tool allow-list and exact side effects are approved.
 - [ ] Document classifications, ACL model, and RAG ingestion trust process are

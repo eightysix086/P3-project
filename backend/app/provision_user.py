@@ -9,9 +9,10 @@ import psycopg
 from pwdlib import PasswordHash
 
 from app.database import connect_local_database
+from app.policy import ALLOWED_ROLE_KEYS
 
 
-ROLE_KEYS = ("employee", "administrator", "human_approver")
+ROLE_KEYS = tuple(sorted(ALLOWED_ROLE_KEYS))
 password_hasher = PasswordHash.recommended()
 
 
@@ -59,8 +60,9 @@ def main() -> int:
             connection.execute(
                 """
                 INSERT INTO users (
-                    user_id, identity_subject, display_name, email, password_hash
-                ) VALUES (%s, %s, %s, %s, %s)
+                    user_id, identity_subject, display_name, email, password_hash,
+                    is_synthetic
+                ) VALUES (%s, %s, %s, %s, %s, TRUE)
                 """,
                 (
                     user_id,

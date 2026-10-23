@@ -1,14 +1,16 @@
 # P3 Architecture and Database Design
 
-**Status:** Proposed design for review; no schema or implementation is approved  
+**Status:** Proposed architecture; local demo role policy approved 2026-10-23
 **Scope:** MVP architecture and logical data model  
 **Data policy:** Synthetic company, user, ticket, and document data only
 
 This design follows the [project specification](../PROJECT_SPEC.md) and the
 [requirements and threat model](./REQUIREMENTS-THREAT-MODEL.md). It describes
-component responsibilities and a proposed logical model. It does not define
-SQL, migrations, final database permissions, or deployment configuration.
-PostgreSQL with `pgvector` is the planned data and vector-search direction.
+component responsibilities and a proposed logical model. The local demo role
+policy is approved and implemented; wider agent/RAG schema and authorization
+decisions remain open. Current migrations are documented in
+[`database-migrations.md`](database-migrations.md). PostgreSQL with `pgvector`
+remains the planned data and vector-search direction.
 
 The local checkout does not contain a `sources/` directory or the `The system
 (long).pdf` blueprint referenced by the project guidance. This draft therefore
@@ -48,7 +50,7 @@ and approval classifications require review before implementation.
 
 ```mermaid
 flowchart LR
-    H[Employee, administrator, or approver] -->|HTTPS| UI[Web client]
+    H[Employee, support, administrator, or approver] -->|HTTPS| UI[Web client]
 
     subgraph Server[Backend trust boundary]
         API[Backend API]
@@ -211,9 +213,10 @@ parameters for UI, API, and agent-mediated paths.
   row-level security as defense in depth, and how it receives request context,
   remains an architecture decision; no database permissions are finalized.
 
-These are recommendations. The role matrix, ticket visibility rules, ACL
-allow/deny semantics, delegated permissions, and database isolation strategy
-remain open for owner review.
+The local demo role matrix and ticket scopes are approved in
+[`PROJECT_SPEC.md`](../PROJECT_SPEC.md). These recommendations continue to
+apply to future document ACLs, delegated permissions, agent tools, and database
+isolation, which remain open for owner review.
 
 ## 4. Logical database model
 
@@ -538,7 +541,8 @@ views.
 
 ## 10. Review checklist before implementation
 
-- [ ] Approve the role/permission matrix and ticket/document access rules.
+- [x] Approve the local demo role/permission matrix and ticket scopes.
+- [ ] Approve future document ACL rules and agent/tool permission extensions.
 - [ ] Select the identity and session approach, including revocation behavior.
 - [ ] Define high-impact actions, approver authority, expiry, and replay rules.
 - [ ] Approve document classification, ACL inheritance, ingestion, and deletion.

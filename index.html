@@ -10,7 +10,7 @@
 </head>
 <body>
 	<main class="auth-shell" id="login-view">
-		<section class="auth-card" aria-labelledby="login-title">
+		<section class="auth-card auth-card-demo" aria-labelledby="login-title">
 			<div class="brand-lockup auth-brand">
 				<div class="brand-mark" aria-hidden="true">CX</div>
 				<div>
@@ -19,10 +19,31 @@
 				</div>
 			</div>
 			<p class="eyebrow">Local synthetic environment</p>
-			<h1 id="login-title">Sign in</h1>
-			<p class="intro-copy">Use an account created for this local development database.</p>
+			<h1 id="login-title">Sign in to your demo workspace</h1>
+			<p class="intro-copy">Select a demo account to fill its name, then sign in with the password from your local credentials file.</p>
+			<div class="demo-account-grid" role="group" aria-label="Synthetic demo accounts">
+				<button class="demo-account-card" type="button" data-demo-identity="administrator.demo" aria-pressed="false">
+					<span class="demo-account-top"><span class="demo-account-mark demo-mark-admin" aria-hidden="true">C</span><span class="role-chip">Administrator</span></span>
+					<strong class="demo-account-name">CEO Demo</strong>
+					<span class="demo-account-description">Manage synthetic demo accounts and role assignments. Ticket contents are not included in this role.</span>
+					<span class="demo-account-identity">administrator.demo</span>
+				</button>
+				<button class="demo-account-card" type="button" data-demo-identity="support.demo" aria-pressed="false">
+					<span class="demo-account-top"><span class="demo-account-mark demo-mark-support" aria-hidden="true">S</span><span class="role-chip">Support</span></span>
+					<strong class="demo-account-name">Support Demo</strong>
+					<span class="demo-account-description">View and comment on synthetic support tickets. Cannot manage accounts or change ticket status.</span>
+					<span class="demo-account-identity">support.demo</span>
+				</button>
+				<button class="demo-account-card" type="button" data-demo-identity="employee.demo" aria-pressed="false">
+					<span class="demo-account-top"><span class="demo-account-mark demo-mark-employee" aria-hidden="true">E</span><span class="role-chip">Employee</span></span>
+					<strong class="demo-account-name">Employee Demo</strong>
+					<span class="demo-account-description">Create tickets and view or comment only on tickets you own.</span>
+					<span class="demo-account-identity">employee.demo</span>
+				</button>
+			</div>
+			<p class="demo-scope-note"><strong>Sign-in security:</strong> selecting a card fills the account name only. Every account still requires its local password; roles come from the database.</p>
 			<form id="login-form">
-				<label for="login-identity">Identity</label>
+				<label for="login-identity">Account name</label>
 				<input id="login-identity" name="identity_subject" autocomplete="username" required maxlength="255">
 				<label for="login-password">Password</label>
 				<input id="login-password" name="password" type="password" autocomplete="current-password" required maxlength="1024">
@@ -44,7 +65,7 @@
 			<nav class="primary-nav" aria-label="Portal sections">
 				<p class="nav-label">Workspace</p>
 				<a class="nav-link is-active" href="#overview" aria-current="page"><span class="nav-icon" aria-hidden="true">⌂</span> Overview</a>
-				<a class="nav-link" href="#tickets"><span class="nav-icon" aria-hidden="true">▤</span> Tickets</a>
+				<a class="nav-link" id="tickets-nav-link" href="#tickets"><span class="nav-icon" aria-hidden="true">▤</span> Tickets</a>
 			</nav>
 			<div class="sidebar-footer">
 				<div class="prototype-note">
@@ -78,13 +99,14 @@
 					<div>
 						<p class="eyebrow">Support workspace</p>
 						<h1>Welcome, <span id="welcome-name">there</span></h1>
-						<p class="intro-copy">Create and manage the tickets assigned to your account.</p>
+						<p class="intro-copy" id="workspace-description">Create tickets and view or comment on tickets you own.</p>
 					</div>
 					<span class="prototype-badge"><span class="badge-dot" aria-hidden="true"></span> Local synthetic data</span>
 				</section>
 				<p class="app-message" id="app-message" role="status" aria-live="polite"></p>
 
-				<section class="summary-grid" aria-label="Your ticket summary">
+				<div id="ticket-workspace">
+				<section class="summary-grid" aria-label="Ticket summary">
 					<article class="summary-card"><div class="summary-top"><span class="summary-label">Your tickets</span><span class="summary-icon summary-icon-teal" aria-hidden="true">▤</span></div><strong class="summary-value" id="ticket-count">—</strong><p class="summary-detail">Tickets owned by your account</p></article>
 					<article class="summary-card"><div class="summary-top"><span class="summary-label">Open</span><span class="summary-icon summary-icon-amber" aria-hidden="true">◷</span></div><strong class="summary-value" id="open-count">—</strong><p class="summary-detail">Current open tickets</p></article>
 					<article class="summary-card"><div class="summary-top"><span class="summary-label">Your role</span><span class="summary-icon summary-icon-slate" aria-hidden="true">♙</span></div><strong class="summary-value summary-role" id="role-count">—</strong><p class="summary-detail">Resolved from your account</p></article>
@@ -92,11 +114,11 @@
 
 				<div class="dashboard-grid">
 					<section class="panel tickets-panel" id="tickets" aria-labelledby="tickets-title">
-						<div class="panel-header"><div><p class="section-kicker">My queue</p><h2 id="tickets-title">Your tickets</h2></div><span class="text-muted" id="ticket-load-state">Loading…</span></div>
+						<div class="panel-header"><div><p class="section-kicker" id="ticket-queue-kicker">My queue</p><h2 id="tickets-title">Your tickets</h2></div><span class="text-muted" id="ticket-load-state">Loading…</span></div>
 						<div class="table-wrap">
 							<table>
-								<caption class="sr-only">Tickets owned by your account</caption>
-								<thead><tr><th scope="col">Ticket</th><th scope="col">Subject</th><th scope="col">Status</th><th scope="col">Created</th></tr></thead>
+								<caption class="sr-only" id="ticket-table-caption">Tickets owned by your account</caption>
+								<thead><tr><th scope="col">Ticket</th><th scope="col">Subject</th><th scope="col" id="ticket-owner-heading" hidden>Owner</th><th scope="col">Status</th><th scope="col">Created</th></tr></thead>
 								<tbody id="ticket-rows"></tbody>
 							</table>
 						</div>
@@ -131,13 +153,31 @@
 						<div class="panel-header"><div><p class="section-kicker">Workflow</p><h2 id="status-title">Ticket status</h2></div></div>
 						<div class="status-content">
 							<p>Current status: <strong id="current-status">—</strong></p>
-							<label for="next-status">Change status</label>
-							<select id="next-status" disabled><option>No transitions configured</option></select>
-							<button class="outline-button status-button" id="change-status-button" type="button" disabled>Change status</button>
-							<p class="text-muted">The project design does not define an approved status transition map. Changes are disabled and the API rejects them without changing ticket data.</p>
+							<p class="text-muted">Ticket status changes are disabled. The API rejects status updates without changing ticket data.</p>
 						</div>
 					</section>
 				</div>
+				</div>
+
+				<section class="panel admin-panel" id="admin-panel" hidden aria-labelledby="admin-title">
+					<div class="panel-header"><div><p class="section-kicker">Administration</p><h2 id="admin-title">Synthetic demo accounts</h2></div><span class="text-muted">Synthetic accounts only</span></div>
+				<p class="panel-description">Create demo accounts, change another account’s role, or deactivate and reactivate an account. Account changes are recorded. Your own role and active status cannot be changed here.</p>
+				<form class="panel-form admin-create-form" id="demo-account-form">
+					<div class="admin-create-grid">
+						<div><label for="new-account-name">Account name</label><input id="new-account-name" name="identity_subject" placeholder="analyst.demo" pattern="[a-z0-9][a-z0-9._-]{0,47}\.demo" maxlength="53" required></div>
+						<div><label for="new-account-role">Initial role</label><select id="new-account-role" name="role"><option value="employee">Employee</option><option value="support">Support</option><option value="administrator">Administrator</option><option value="human_approver">Human approver</option></select></div>
+					</div>
+					<button class="primary-button" type="submit">Create synthetic account</button>
+					<p class="form-message" id="demo-account-form-message" role="status" aria-live="polite"></p>
+					<div class="generated-password" id="generated-password" hidden aria-live="polite"></div>
+				</form>
+				<div class="account-list" id="demo-account-list" aria-live="polite"><p class="panel-empty">Loading synthetic accounts…</p></div>
+			</section>
+
+			<section class="panel approver-panel" id="approver-panel" hidden aria-labelledby="approver-title">
+				<div class="panel-header"><div><p class="section-kicker">Human review</p><h2 id="approver-title">Sensitive action review</h2></div><span class="role-chip">Not implemented</span></div>
+				<div class="role-limitation"><strong>Review workflow is not available yet.</strong><p>The Human Approver role is reserved for reviewing sensitive actions. P3 does not currently create approval requests or provide approve and reject actions. This account has no ticket or account-management permissions.</p></div>
+			</section>
 				<footer class="page-footer"><span>Company X Secure Support</span><span>Local development · Synthetic data only</span></footer>
 			</div>
 		</main>

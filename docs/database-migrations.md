@@ -17,63 +17,65 @@ The initial revision creates:
 
 It defines primary and foreign keys, unique constraints, initial-state and
 non-empty text checks, and indexes for role lookup, owner ticket listing,
-assignee lookup, and ticket comment ordering. The downgrade removes only the
-tables and indexes created by this revision. It does not remove PostgreSQL
-extensions.
+assignee lookup, and ticket comment ordering.
 
-The design requires a reviewed status and priority allow-list, but the supplied
-documents do not name one. The migration initializes and constrains tickets to
-`open`; no other state can be written. Priority is nullable, constrained to
-remain unset, and omitted from API input.
-The API rejects status changes until a transition map is defined. A later
-approved workflow will need a new migration to expand the status constraint.
+The migration initializes and constrains tickets to `open`; no other state can
+be written. Priority is nullable, constrained to remain unset, and omitted from
+API input. Ticket status changes remain disabled for all roles.
+
+## Revision `20261023_0002`
+
+The second revision is additive. It:
+
+- adds `users.is_synthetic`, defaulting to false, and marks only the three
+  existing seeded demo identities (`employee.demo`, `administrator.demo`, and
+  `approver.demo`) synthetic;
+- adds the `support` role without changing or removing the existing roles or
+  user-role assignments;
+- seeds named permissions and their role grants for employees, support, and
+  administrators; `human_approver` receives no general ticket or account
+  management grants;
+- adds `demo_account_audit_events` for synthetic account creation, activation,
+  deactivation, and role changes.
+
+The upgrade does not delete, reset, or reassign existing users, tickets, or
+comments. The downgrade refuses to proceed if support assignments, additional
+synthetic accounts, or account audit events exist, so those records are not
+silently discarded.
 
 The chosen Starlette signed-cookie session approach does not require a session
 table. Password hashes live with user records because this milestone uses
 local synthetic passwords rather than an external identity provider. No
 pgvector extension, vector column, or RAG schema is added.
 
-## Inspect local state before applying
+## Inspect and apply from VS Code
 
-Create `.env` from `.env.example`, set local-only values, and start Compose.
-Inspect the configured development database and the current revision before
-applying an initial migration to any existing volume:
+P3 requires PostgreSQL; SQLite is not supported. For a no-Docker workflow,
+initialize a native local PostgreSQL service on port `5433`, then use the VS
+Code profiles in `.vscode/launch.json`. They load the existing ignored `.env`
+and connect only to a loopback host and the `p3_dev` or `p3_test` database.
 
-```sh
-docker compose exec db sh -lc 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\\dt"'
-docker compose exec backend alembic history
-docker compose exec backend alembic current
-```
+1. Select **P3: Prepare local PostgreSQL** in Run and Debug. This creates the
+   configured least-privilege application login and `p3_dev` database only if
+   they are absent. Existing roles and databases are preserved; the profile
+   stops if the configured role already has elevated privileges or the
+   existing database has a different owner.
+2. Select **P3: Inspect local database**. It prints the public
+   table list and recorded Alembic revision without changing the database.
+3. Select **P3: Apply database migration** to upgrade through the latest
+   revision. An empty database receives both revisions; a database already at
+   `20261023_0001` receives only the additive `20261023_0002` revision. If
+   application tables exist without an Alembic revision, stop and review the
+   database before applying anything.
 
-If the database is the expected empty local database and it is safe to add the
-schema, apply explicitly:
-
-```sh
-docker compose exec backend alembic upgrade head
-```
-
-Roll back the initial revision with:
-
-```sh
-docker compose exec backend alembic downgrade -1
-```
-
-This checkout has not applied the migration: Docker and `.env` were unavailable
-to confirm that a local database was empty and safe. No volume has been reset
-or database modified.
+Do not reset or drop an existing database to apply the additive revision.
 
 ## Local-only synthetic users
 
-After the migration is applied, create accounts interactively:
-
-```sh
-docker compose exec backend python -m app.provision_user \
-  --identity-subject employee.demo \
-  --display-name "Synthetic Employee" \
-  --email employee@example.test \
-  --role employee
-```
-
-The CLI requires `DATABASE_HOST` to be a local host and `POSTGRES_DB` to be
-`p3_dev` or `p3_test`. It prompts for a password and confirmation and does not
-include credentials in source code or command-line arguments.
+After the migration is applied, select **P3: Prepare demo accounts** in Run
+and Debug. The action prepares exactly three featured synthetic demo users
+and stores password hashes in the database. New random passwords are written
+to the ignored, owner-only `p3-demo-credentials.local.json` file. Existing
+passwords are preserved; if a featured account exists without its local
+credential, setup refuses to reset it. A prior `approver.demo` user and its
+credential are preserved but not recreated or featured.

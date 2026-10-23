@@ -11,6 +11,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from app.database import database_is_ready
 from app.auth import router as auth_router
+from app.accounts import router as accounts_router
 from app.tickets import router as tickets_router
 
 
@@ -30,8 +31,8 @@ if not (static_directory / "index.html").is_file():
 
 app = FastAPI(
     title="P3 Support API",
-    description="Local synthetic-user authentication and owner-scoped tickets.",
-    version="0.2.0",
+    description="Local synthetic-user authentication, role permissions, and support tickets.",
+    version="0.3.0",
 )
 app.add_middleware(
     SessionMiddleware,
@@ -43,13 +44,14 @@ app.add_middleware(
 )
 app.include_router(auth_router)
 app.include_router(tickets_router)
+app.include_router(accounts_router)
 app.mount("/assets", StaticFiles(directory=static_directory), name="assets")
 
 
 @app.middleware("http")
 async def disable_private_api_caching(request: Request, call_next):
     response = await call_next(request)
-    if request.url.path.startswith(("/auth/", "/tickets")):
+    if request.url.path.startswith(("/auth/", "/tickets", "/admin/")):
         response.headers["Cache-Control"] = "no-store"
     return response
 

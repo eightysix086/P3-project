@@ -185,8 +185,9 @@ cython_debug/
 # macOS
 .DS_Store
 
-# VS Code
-.vscode/
+# VS Code workspace state (keep the shared Run and Debug profiles)
+.vscode/*
+!.vscode/launch.json
 
 # Local environment files
 .env.*
@@ -196,3 +197,8 @@ cython_debug/
 *.sql.dump
 *.backup
 *.dump
+
+# Generated local synthetic demo passwords
+p3-demo-credentials.local.json
+.p3-demo-credentials.local.json.*.tmp
+p3-session-secret.local

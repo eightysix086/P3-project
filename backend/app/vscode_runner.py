@@ -1,0 +1,74 @@
+"""Start the local app from VS Code without changing the ignored .env file."""
+
+import os
+from pathlib import Path
+import secrets
+import stat
+
+
+SESSION_SECRET_PATH = Path(__file__).resolve().parents[2] / "p3-session-secret.local"
+
+
+def _usable_secret(value: str) -> bool:
+    return len(value) >= 32 and "replace_with" not in value.lower()
+
+
+def _read_local_secret() -> str | None:
+    try:
+        info = SESSION_SECRET_PATH.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        raise RuntimeError("The local session key path must be a regular file.")
+    if info.st_mode & 0o077:
+        SESSION_SECRET_PATH.chmod(0o600)
+    value = SESSION_SECRET_PATH.read_text(encoding="utf-8").strip()
+    if not _usable_secret(value):
+        raise RuntimeError("The local session key file is invalid; it was not replaced.")
+    return value
+
+
+def _local_session_secret() -> str:
+    configured = os.environ.get("SESSION_SECRET", "")
+    if _usable_secret(configured):
+        return configured
+
+    existing = _read_local_secret()
+    if existing:
+        return existing
+
+    generated = secrets.token_hex(32)
+    try:
+        descriptor = os.open(
+            SESSION_SECRET_PATH,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+            0o600,
+        )
+    except FileExistsError:
+        existing = _read_local_secret()
+        if existing:
+            return existing
+        raise RuntimeError("Could not read the concurrently created local session key.")
+
+    with os.fdopen(descriptor, "w", encoding="utf-8") as secret_file:
+        secret_file.write(generated + "\n")
+        secret_file.flush()
+        os.fsync(secret_file.fileno())
+    return generated
+
+
+def main() -> None:
+    os.environ["SESSION_SECRET"] = _local_session_secret()
+
+    import uvicorn
+
+    uvicorn.run(
+        "app.main:app",
+        host="127.0.0.1",
+        port=8000,
+        log_level="info",
+    )
+
+
+if __name__ == "__main__":
+    main()

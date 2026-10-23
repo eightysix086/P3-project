@@ -1,0 +1,34 @@
+"""Server-side permission keys and fail-closed authorization helpers."""
+
+from typing import Any
+
+from fastapi import HTTPException, status
+
+
+ALLOWED_ROLE_KEYS = frozenset(
+    {"employee", "support", "administrator", "human_approver"}
+)
+
+TICKET_CREATE_OWN = "ticket.create.own"
+TICKET_READ_OWN = "ticket.read.own"
+TICKET_COMMENT_OWN = "ticket.comment.own"
+TICKET_READ_SYNTHETIC = "ticket.read.synthetic"
+TICKET_COMMENT_SYNTHETIC = "ticket.comment.synthetic"
+DEMO_ACCOUNTS_READ = "demo_accounts.read"
+DEMO_ACCOUNTS_CREATE = "demo_accounts.create"
+DEMO_ACCOUNTS_ASSIGN_ROLE = "demo_accounts.assign_role"
+DEMO_ACCOUNTS_SET_ACTIVE = "demo_accounts.set_active"
+
+
+def has_permission(user: dict[str, Any], permission: str) -> bool:
+    """Return whether the database-resolved current user has a permission."""
+    return permission in user.get("permissions", ())
+
+
+def require_permission(user: dict[str, Any], permission: str) -> None:
+    """Reject a protected operation unless the current user has its grant."""
+    if not has_permission(user, permission):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to perform this action.",
+        )

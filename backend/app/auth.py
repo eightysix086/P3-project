@@ -9,12 +9,12 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 from pwdlib import PasswordHash
 
 from app.database import database_session
+from app.policy import ALLOWED_ROLE_KEYS
 
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
 password_hasher = PasswordHash.recommended()
 _dummy_password_hash = password_hasher.hash(secrets.token_urlsafe(32))
-ALLOWED_ROLE_KEYS = {"employee", "administrator", "human_approver"}
 
 IdentitySubject = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)
@@ -34,13 +34,20 @@ def _user_query(connection: Any, user_id: UUID) -> dict[str, Any] | None:
         """
         SELECT u.user_id, u.identity_subject, u.display_name, u.email, u.is_active,
                COALESCE(
-                   array_agg(r.role_key ORDER BY r.role_key)
+                   array_agg(DISTINCT r.role_key ORDER BY r.role_key)
                        FILTER (WHERE r.role_key IS NOT NULL),
                    ARRAY[]::text[]
-               ) AS roles
+               ) AS roles,
+               COALESCE(
+                   array_agg(DISTINCT p.permission_key ORDER BY p.permission_key)
+                       FILTER (WHERE p.permission_key IS NOT NULL),
+                   ARRAY[]::text[]
+               ) AS permissions
         FROM users AS u
         LEFT JOIN user_roles AS ur ON ur.user_id = u.user_id
         LEFT JOIN roles AS r ON r.role_id = ur.role_id AND r.is_active
+        LEFT JOIN role_permissions AS rp ON rp.role_id = r.role_id
+        LEFT JOIN permissions AS p ON p.permission_id = rp.permission_id
         WHERE u.user_id = %s
         GROUP BY u.user_id
         """,
@@ -56,6 +63,7 @@ def _public_user(row: dict[str, Any]) -> dict[str, Any]:
         "display_name": row["display_name"],
         "email": row["email"],
         "roles": list(row["roles"]),
+        "permissions": list(row["permissions"]),
     }
 
 

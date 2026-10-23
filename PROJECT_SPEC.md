@@ -60,17 +60,23 @@ Security must be enforced independently of the LLM.
 
 ### Employee
 # Normal authenticated company user.
-# Can create/view permitted tickets.
+# Can create tickets and view/comment only on tickets they own.
 # Can interact with the AI agent.
 # Can access only authorized company information.
 
+### Support
+# Synthetic support account for ticket support.
+# Can view and comment on tickets owned by synthetic demo accounts.
+# Cannot create tickets, manage accounts or roles, or change ticket status.
+
 ### Administrator
-# Has elevated administrative permissions.
-# Can manage selected users, permissions and resources.
+# Can manage synthetic demo accounts and their role assignments.
+# Does not automatically receive access to ticket contents.
 
 ### Human Approver
 # Reviews sensitive agent actions.
 # Can approve or reject actions requiring human approval.
+# Has no general ticket-support permissions.
 
 ### Test / Attacker Account
 # Controlled account used during security testing.
@@ -455,6 +461,14 @@ User
 ### Decision 006
 # Real company/personal data will not be used.
 
+### Decision 007
+# The demo uses employee, support, administrator, and human_approver roles.
+# Role permissions are enforced by the backend from database permission grants.
+# Support may read/comment on synthetic demo tickets; administrators manage only
+# synthetic demo accounts and role assignments; neither receives other ticket
+# permissions by implication. Human approval is not implemented in this demo.
+# Ticket status changes remain disabled for all roles.
+
 ---
 
 ## 20. Current Status
@@ -462,10 +476,12 @@ User
 # Update the next section or doc in drive as the project progresses.
 
 Current phase:
-Requirements / Initial setup
+Local demo implementation
 
 Currently working on:
-Repository structure and project specification.
+Server-enforced role permissions, synthetic account management, and VS Code
+demonstration workflow.
 
 Next:
-Design the initial PostgreSQL database schema.
+Apply the additive role-policy migration to the intended local PostgreSQL
+database and demonstrate the three featured synthetic accounts from VS Code.
