@@ -54,133 +54,142 @@
 	</main>
 
 	<div class="app-shell" id="app-shell" hidden>
-		<aside class="sidebar" aria-label="Primary navigation">
-			<div class="brand-lockup">
-				<div class="brand-mark" aria-hidden="true">CX</div>
-				<div>
-					<p class="brand-name">Company X</p>
-					<p class="brand-subtitle">Secure Support</p>
-				</div>
-			</div>
-			<nav class="primary-nav" aria-label="Portal sections">
-				<p class="nav-label">Workspace</p>
-				<a class="nav-link is-active" href="#overview" aria-current="page"><span class="nav-icon" aria-hidden="true">⌂</span> Overview</a>
-				<a class="nav-link" id="tickets-nav-link" href="#tickets"><span class="nav-icon" aria-hidden="true">▤</span> Tickets</a>
+		<aside class="sidebar" aria-label="Workspace navigation">
+			<a class="brand-lockup" href="#assistant" aria-label="Company X Assistant">
+				<span class="brand-mark" aria-hidden="true">CX</span>
+				<span><span class="brand-name">Company X</span><span class="brand-subtitle">Secure Support</span></span>
+			</a>
+
+			<nav class="primary-nav" aria-label="Main navigation">
+				<a class="nav-link is-active" href="#assistant" data-page-link="assistant" aria-current="page">
+					<svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3.5 20 10v10.5h-5.2v-6.2H9.2v6.2H4V10l8-6.5Z"/></svg>
+					<span>Assistant</span>
+				</a>
+				<a class="nav-link" href="#tickets" data-page-link="tickets">
+					<svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 4.5h14v15H5zM8.5 9h7M8.5 12.5h7M8.5 16h4"/></svg>
+					<span>Tickets</span>
+				</a>
+				<a class="nav-link" href="#calendar" data-page-link="calendar">
+					<svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="15" rx="2"/><path d="M8 3.5v4M16 3.5v4M4 9.5h16M8 13h.01M12 13h.01M16 13h.01M8 16.5h.01M12 16.5h.01"/></svg>
+					<span>Calendar</span>
+				</a>
+				<a class="nav-link" href="#documents" data-page-link="documents">
+					<svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3.5h8l4 4v13H6zM14 3.5v5h4M9 13h6M9 16.5h6"/></svg>
+					<span>Documents</span>
+				</a>
 			</nav>
+
 			<div class="sidebar-footer">
-				<div class="prototype-note">
-					<span class="status-dot" aria-hidden="true"></span>
-					<div><strong>Local development</strong><span>Synthetic users and tickets</span></div>
-				</div>
-				<p class="sidebar-version">P3 / Support workspace</p>
+				<span class="connection-indicator" aria-hidden="true"></span>
+				<div><strong>Assistant offline</strong><span>Not connected yet</span></div>
 			</div>
 		</aside>
 
-		<main class="main-content" id="overview">
+		<div class="app-main">
 			<header class="topbar">
-				<div class="mobile-brand"><div class="brand-mark" aria-hidden="true">CX</div><span>Secure Support</span></div>
-				<div class="breadcrumb"><span>Workspace</span><span aria-hidden="true">/</span><strong>Tickets</strong></div>
-				<div class="topbar-actions">
-					<form class="search-form" id="ticket-search-form" role="search">
-						<label class="sr-only" for="ticket-search">Filter your tickets</label>
-						<span class="search-icon" aria-hidden="true">⌕</span>
-						<input id="ticket-search" type="search" placeholder="Filter your tickets...">
-					</form>
-					<div class="user-menu">
-						<span class="avatar avatar-teal" id="user-avatar" aria-hidden="true">?</span>
-						<div class="user-details"><strong id="user-name">Loading</strong><small id="user-role"></small></div>
-						<button class="logout-button" id="logout-button" type="button">Log out</button>
-					</div>
+				<div class="mobile-brand">
+					<span class="brand-mark" aria-hidden="true">CX</span><span>Company X</span>
+				</div>
+				<div class="user-menu">
+					<span class="avatar avatar-teal" id="user-avatar" aria-hidden="true">U</span>
+					<div class="user-details"><strong id="user-name">Loading</strong><small id="user-role"></small></div>
+					<button class="logout-button" id="logout-button" type="button">Log out</button>
 				</div>
 			</header>
 
-			<div class="content-wrap">
-				<section class="page-intro">
-					<div>
-						<p class="eyebrow">Support workspace</p>
-						<h1>Welcome, <span id="welcome-name">there</span></h1>
-						<p class="intro-copy" id="workspace-description">Create tickets and view or comment on tickets you own.</p>
-					</div>
-					<span class="prototype-badge"><span class="badge-dot" aria-hidden="true"></span> Local synthetic data</span>
-				</section>
+			<main class="content-wrap" id="main-content" tabindex="-1">
 				<p class="app-message" id="app-message" role="status" aria-live="polite"></p>
 
-				<div id="ticket-workspace">
-				<section class="summary-grid" aria-label="Ticket summary">
-					<article class="summary-card"><div class="summary-top"><span class="summary-label">Your tickets</span><span class="summary-icon summary-icon-teal" aria-hidden="true">▤</span></div><strong class="summary-value" id="ticket-count">—</strong><p class="summary-detail">Tickets owned by your account</p></article>
-					<article class="summary-card"><div class="summary-top"><span class="summary-label">Open</span><span class="summary-icon summary-icon-amber" aria-hidden="true">◷</span></div><strong class="summary-value" id="open-count">—</strong><p class="summary-detail">Current open tickets</p></article>
-					<article class="summary-card"><div class="summary-top"><span class="summary-label">Your role</span><span class="summary-icon summary-icon-slate" aria-hidden="true">♙</span></div><strong class="summary-value summary-role" id="role-count">—</strong><p class="summary-detail">Resolved from your account</p></article>
+				<section class="page assistant-page" id="assistant-page" data-page="assistant" aria-labelledby="assistant-title" hidden>
+					<div class="assistant-content">
+						<div class="assistant-emblem" aria-hidden="true">
+							<div class="emblem-orbit orbit-one"></div>
+							<div class="emblem-orbit orbit-two"></div>
+							<div class="emblem-core"><span>CX</span></div>
+						</div>
+						<p class="eyebrow">Company X · AI assistant</p>
+						<h1 id="assistant-title" tabindex="-1">How can I help?</h1>
+						<p class="assistant-intro">Ask about your work, tickets, and company resources.</p>
+						<div class="prompt-composer" role="group" aria-label="Assistant prompt">
+							<label class="sr-only" for="assistant-prompt">Write a message to the assistant</label>
+							<textarea id="assistant-prompt" rows="1" maxlength="2000" autocomplete="off" placeholder="Message Company X AI…" aria-describedby="assistant-connection-note"></textarea>
+							<button class="send-button" id="assistant-send" type="button" disabled aria-label="Send message">
+								<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>
+							</button>
+						</div>
+						<p class="connection-note" id="assistant-connection-note"><span class="connection-note-dot" aria-hidden="true"></span>Assistant is not connected yet. Prompts are not sent or saved.</p>
+					</div>
 				</section>
 
-				<div class="dashboard-grid">
-					<section class="panel tickets-panel" id="tickets" aria-labelledby="tickets-title">
-						<div class="panel-header"><div><p class="section-kicker" id="ticket-queue-kicker">My queue</p><h2 id="tickets-title">Your tickets</h2></div><span class="text-muted" id="ticket-load-state">Loading…</span></div>
-						<div class="table-wrap">
-							<table>
-								<caption class="sr-only" id="ticket-table-caption">Tickets owned by your account</caption>
-								<thead><tr><th scope="col">Ticket</th><th scope="col">Subject</th><th scope="col" id="ticket-owner-heading" hidden>Owner</th><th scope="col">Status</th><th scope="col">Created</th></tr></thead>
-								<tbody id="ticket-rows"></tbody>
+				<section class="page secondary-page" id="tickets-page" data-page="tickets" aria-labelledby="tickets-title" hidden>
+					<div class="page-heading">
+						<a class="back-link" href="#assistant"><span aria-hidden="true">←</span> Back to Assistant</a>
+						<p class="eyebrow">Workspace</p>
+						<h1 id="tickets-title" tabindex="-1">Tickets</h1>
+						<p class="page-description">Tickets available to your account.</p>
+					</div>
+					<p class="view-message" id="ticket-message" role="status" aria-live="polite"></p>
+					<div class="ticket-layout">
+						<section class="surface ticket-list-panel" aria-labelledby="ticket-list-title">
+							<div class="surface-heading"><div><p class="eyebrow">Your workspace</p><h2 id="ticket-list-title">Available tickets</h2></div><span class="quiet-label" id="ticket-load-state"></span></div>
+							<ul class="ticket-list" id="ticket-list" aria-label="Tickets"></ul>
+							<div class="empty-state" id="ticket-empty" hidden><span class="empty-icon" aria-hidden="true">▤</span><strong>No tickets available</strong><p>There are no tickets to show in this view.</p></div>
+						</section>
+						<article class="surface ticket-detail" id="ticket-detail" aria-labelledby="ticket-detail-title" hidden>
+							<div class="surface-heading detail-heading"><div><p class="eyebrow">Ticket details</p><h2 id="ticket-detail-title">Select a ticket</h2></div></div>
+							<p class="ticket-meta" id="ticket-meta"></p>
+							<div class="ticket-description" id="ticket-description"></div>
+							<section class="comments-section" aria-labelledby="comments-title"><h3 id="comments-title">Comments</h3><ol class="comment-list" id="comment-list"></ol></section>
+							<form class="comment-form" id="comment-form" hidden>
+								<label for="comment-body">Add a comment</label>
+								<textarea id="comment-body" name="body" rows="3" maxlength="5000" required></textarea>
+								<button class="secondary-button" type="submit">Add comment</button>
+							</form>
+						</article>
+					</div>
+				</section>
+
+				<section class="page secondary-page" id="calendar-page" data-page="calendar" aria-labelledby="calendar-title" hidden>
+					<div class="page-heading">
+						<a class="back-link" href="#assistant"><span aria-hidden="true">←</span> Back to Assistant</a>
+						<p class="eyebrow">Workspace</p>
+						<h1 id="calendar-title" tabindex="-1">Calendar</h1>
+						<p class="page-description">A clear view of your schedule.</p>
+					</div>
+					<section class="surface calendar-surface" aria-labelledby="calendar-month">
+						<div class="calendar-toolbar">
+							<h2 id="calendar-month"></h2>
+							<div class="calendar-controls" role="group" aria-label="Calendar month controls">
+								<button class="calendar-button" id="previous-month" type="button" aria-label="Previous month">‹</button>
+								<button class="calendar-button" id="next-month" type="button" aria-label="Next month">›</button>
+							</div>
+						</div>
+						<div class="calendar-table-wrap">
+							<table class="calendar-table" aria-labelledby="calendar-month">
+								<caption class="sr-only">Monthly calendar dates</caption>
+								<thead><tr><th scope="col">Mon</th><th scope="col">Tue</th><th scope="col">Wed</th><th scope="col">Thu</th><th scope="col">Fri</th><th scope="col">Sat</th><th scope="col">Sun</th></tr></thead>
+								<tbody id="calendar-days"></tbody>
 							</table>
 						</div>
-						<p class="panel-empty" id="ticket-empty" hidden>No tickets yet. Create one to get started.</p>
+						<p class="calendar-empty"><span class="calendar-empty-mark" aria-hidden="true">○</span>No calendar events are connected yet.</p>
 					</section>
+				</section>
 
-					<section class="panel create-panel" aria-labelledby="create-title">
-						<div class="panel-header"><div><p class="section-kicker">New request</p><h2 id="create-title">Create a ticket</h2></div></div>
-						<form class="panel-form" id="ticket-form">
-							<label for="ticket-subject">Subject</label>
-							<input id="ticket-subject" name="subject" maxlength="200" required>
-							<label for="ticket-description">Description</label>
-							<textarea id="ticket-description" name="description" rows="5" maxlength="10000" required></textarea>
-							<button class="primary-button" id="create-ticket-button" type="submit">Create ticket</button>
-							<p class="form-message" id="ticket-form-message" role="status" aria-live="polite"></p>
-						</form>
-					</section>
-				</div>
-
-				<div class="lower-grid">
-					<section class="panel detail-panel" aria-labelledby="detail-title">
-						<div class="panel-header"><div><p class="section-kicker">Ticket details</p><h2 id="detail-title">Select a ticket</h2></div></div>
-						<div class="ticket-detail-content" id="ticket-detail-content"><p class="panel-empty">Choose a ticket from your queue to view its details and comments.</p></div>
-						<form class="panel-form comment-form" id="comment-form" hidden>
-							<label for="comment-body">Add a comment</label>
-							<textarea id="comment-body" name="body" rows="3" maxlength="5000" required></textarea>
-							<button class="primary-button" type="submit">Add comment</button>
-						</form>
-					</section>
-
-					<section class="panel status-panel" aria-labelledby="status-title">
-						<div class="panel-header"><div><p class="section-kicker">Workflow</p><h2 id="status-title">Ticket status</h2></div></div>
-						<div class="status-content">
-							<p>Current status: <strong id="current-status">—</strong></p>
-							<p class="text-muted">Ticket status changes are disabled. The API rejects status updates without changing ticket data.</p>
-						</div>
-					</section>
-				</div>
-				</div>
-
-				<section class="panel admin-panel" id="admin-panel" hidden aria-labelledby="admin-title">
-					<div class="panel-header"><div><p class="section-kicker">Administration</p><h2 id="admin-title">Synthetic demo accounts</h2></div><span class="text-muted">Synthetic accounts only</span></div>
-				<p class="panel-description">Create demo accounts, change another account’s role, or deactivate and reactivate an account. Account changes are recorded. Your own role and active status cannot be changed here.</p>
-				<form class="panel-form admin-create-form" id="demo-account-form">
-					<div class="admin-create-grid">
-						<div><label for="new-account-name">Account name</label><input id="new-account-name" name="identity_subject" placeholder="analyst.demo" pattern="[a-z0-9][a-z0-9._-]{0,47}\.demo" maxlength="53" required></div>
-						<div><label for="new-account-role">Initial role</label><select id="new-account-role" name="role"><option value="employee">Employee</option><option value="support">Support</option><option value="administrator">Administrator</option><option value="human_approver">Human approver</option></select></div>
+				<section class="page secondary-page" id="documents-page" data-page="documents" aria-labelledby="documents-title" hidden>
+					<div class="page-heading">
+						<a class="back-link" href="#assistant"><span aria-hidden="true">←</span> Back to Assistant</a>
+						<p class="eyebrow">Workspace</p>
+						<h1 id="documents-title" tabindex="-1">Documents</h1>
+						<p class="page-description">Company resources available to your account.</p>
 					</div>
-					<button class="primary-button" type="submit">Create synthetic account</button>
-					<p class="form-message" id="demo-account-form-message" role="status" aria-live="polite"></p>
-					<div class="generated-password" id="generated-password" hidden aria-live="polite"></div>
-				</form>
-				<div class="account-list" id="demo-account-list" aria-live="polite"><p class="panel-empty">Loading synthetic accounts…</p></div>
-			</section>
-
-			<section class="panel approver-panel" id="approver-panel" hidden aria-labelledby="approver-title">
-				<div class="panel-header"><div><p class="section-kicker">Human review</p><h2 id="approver-title">Sensitive action review</h2></div><span class="role-chip">Not implemented</span></div>
-				<div class="role-limitation"><strong>Review workflow is not available yet.</strong><p>The Human Approver role is reserved for reviewing sensitive actions. P3 does not currently create approval requests or provide approve and reject actions. This account has no ticket or account-management permissions.</p></div>
-			</section>
-				<footer class="page-footer"><span>Company X Secure Support</span><span>Local development · Synthetic data only</span></footer>
-			</div>
-		</main>
+					<section class="surface document-empty" aria-labelledby="documents-empty-title">
+						<span class="document-icon" aria-hidden="true">▧</span>
+						<h2 id="documents-empty-title">No documents available</h2>
+						<p>This workspace does not provide a document library yet.</p>
+					</section>
+				</section>
+			</main>
+		</div>
 	</div>
 </body>
 </html>
