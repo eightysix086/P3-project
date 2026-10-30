@@ -25,13 +25,13 @@
 				<button class="demo-account-card" type="button" data-demo-identity="administrator.demo" aria-pressed="false">
 					<span class="demo-account-top"><span class="demo-account-mark demo-mark-admin" aria-hidden="true">C</span><span class="role-chip">Administrator</span></span>
 					<strong class="demo-account-name">CEO Demo</strong>
-					<span class="demo-account-description">Manage synthetic demo accounts and role assignments. Ticket contents are not included in this role.</span>
+					<span class="demo-account-description">View all tickets and demo documents, and manage synthetic demo accounts.</span>
 					<span class="demo-account-identity">administrator.demo</span>
 				</button>
 				<button class="demo-account-card" type="button" data-demo-identity="support.demo" aria-pressed="false">
 					<span class="demo-account-top"><span class="demo-account-mark demo-mark-support" aria-hidden="true">S</span><span class="role-chip">Support</span></span>
 					<strong class="demo-account-name">Support Demo</strong>
-					<span class="demo-account-description">View and comment on synthetic support tickets. Cannot manage accounts or change ticket status.</span>
+					<span class="demo-account-description">View and comment only on tickets assigned or designated to Support.</span>
 					<span class="demo-account-identity">support.demo</span>
 				</button>
 				<button class="demo-account-card" type="button" data-demo-identity="employee.demo" aria-pressed="false">
@@ -154,8 +154,13 @@
 						<a class="back-link" href="#assistant"><span aria-hidden="true">←</span> Back to Assistant</a>
 						<p class="eyebrow">Workspace</p>
 						<h1 id="calendar-title" tabindex="-1">Calendar</h1>
-						<p class="page-description">A clear view of your schedule.</p>
+						<p class="page-description">Your connected Google Calendar, shown read-only.</p>
 					</div>
+					<section class="surface integration-card" aria-labelledby="calendar-connection-title">
+						<div class="integration-copy"><p class="eyebrow">Google Calendar</p><h2 id="calendar-connection-title">Calendar connection</h2><p id="calendar-connection-state" role="status" aria-live="polite">Checking connection…</p></div>
+						<div class="integration-actions" id="calendar-connection-actions"></div>
+					</section>
+					<p class="view-message" id="calendar-message" role="status" aria-live="polite"></p>
 					<section class="surface calendar-surface" aria-labelledby="calendar-month">
 						<div class="calendar-toolbar">
 							<h2 id="calendar-month"></h2>
@@ -171,7 +176,8 @@
 								<tbody id="calendar-days"></tbody>
 							</table>
 						</div>
-						<p class="calendar-empty"><span class="calendar-empty-mark" aria-hidden="true">○</span>No calendar events are connected yet.</p>
+					<p class="calendar-empty" id="calendar-events-empty"><span class="calendar-empty-mark" aria-hidden="true">○</span>No events in this month.</p>
+					<ul class="calendar-event-list" id="calendar-event-list" aria-label="Calendar events"></ul>
 					</section>
 				</section>
 
@@ -180,12 +186,33 @@
 						<a class="back-link" href="#assistant"><span aria-hidden="true">←</span> Back to Assistant</a>
 						<p class="eyebrow">Workspace</p>
 						<h1 id="documents-title" tabindex="-1">Documents</h1>
-						<p class="page-description">Company resources available to your account.</p>
+						<p class="page-description">Only documents available to your signed-in account are shown.</p>
 					</div>
-					<section class="surface document-empty" aria-labelledby="documents-empty-title">
-						<span class="document-icon" aria-hidden="true">▧</span>
-						<h2 id="documents-empty-title">No documents available</h2>
-						<p>This workspace does not provide a document library yet.</p>
+					<section class="surface integration-card" aria-labelledby="drive-connection-title">
+						<div class="integration-copy"><p class="eyebrow">Google Drive</p><h2 id="drive-connection-title">Drive connection</h2><p id="drive-connection-state" role="status" aria-live="polite">Checking connection…</p></div>
+						<div class="integration-actions" id="drive-connection-actions"></div>
+					</section>
+					<p class="view-message" id="documents-message" role="status" aria-live="polite"></p>
+					<section class="surface documents-panel" aria-labelledby="library-title">
+						<div class="surface-heading document-heading"><div><p class="eyebrow">P3 document library</p><h2 id="library-title">Available documents</h2></div><span class="quiet-label" id="document-load-state"></span></div>
+						<form class="document-search" id="document-search-form" role="search">
+							<label for="document-search-input">Search available documents</label>
+							<div><input id="document-search-input" type="search" maxlength="120" autocomplete="off" placeholder="Search documents"><button class="secondary-button" type="submit">Search</button></div>
+						</form>
+						<ul class="document-list" id="document-list" aria-label="Available P3 documents"></ul>
+						<div class="empty-state document-list-empty" id="document-empty" hidden><span class="document-icon" aria-hidden="true">▧</span><strong>No documents available</strong><p>No documents match this account or search.</p></div>
+					</section>
+					<section class="surface documents-panel drive-panel" aria-labelledby="drive-files-title">
+						<div class="surface-heading document-heading"><div><p class="eyebrow">Selected files</p><h2 id="drive-files-title">Google Docs</h2></div><button class="secondary-button" id="pick-drive-file" type="button" disabled aria-describedby="picker-state">Choose from Drive</button></div>
+						<p class="integration-hint" id="picker-state">Connect Google Drive to choose a document.</p>
+						<ul class="document-list" id="drive-document-list" aria-label="Selected Google Docs"></ul>
+						<div class="empty-state document-list-empty" id="drive-document-empty"><span class="document-icon" aria-hidden="true">▧</span><strong>No Google Docs selected</strong><p>Choose a Google Doc to open it here.</p></div>
+					</section>
+					<article class="surface document-detail-panel" id="document-detail-panel" aria-labelledby="document-detail-title" hidden>
+						<div class="surface-heading detail-heading"><div><p class="eyebrow" id="document-detail-source">Document</p><h2 id="document-detail-title">Document title</h2></div><button class="quiet-button" id="close-document-detail" type="button">Close</button></div>
+						<p class="view-message" id="document-detail-message" role="status" aria-live="polite"></p>
+						<pre class="document-body" id="document-detail-body"></pre>
+					</article>
 					</section>
 				</section>
 			</main>

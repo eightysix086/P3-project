@@ -53,15 +53,20 @@ must remain uncommitted.
 ## Current application boundary
 
 Health checks, login/logout/current-user, ticket creation/list/detail/comments,
-and the local interface are implemented. The backend resolves explicit
-permissions from the database and enforces them on every ticket and account
-API. Employees have owner-scoped ticket rights; Support may view/comment on
-synthetic demo tickets; Administrators manage synthetic demo accounts and role
-assignments without ticket-content access; Human Approver has no general ticket
-rights while the sensitive-action review workflow remains unimplemented.
-Ticket status changes remain disabled. Account role/active changes are audited.
-There is no account deletion, password recovery, audit viewer, document
-storage, agent/RAG, or approval workflow.
+and the local interface are implemented. The backend resolves permissions
+from the authenticated database user and enforces ticket scope on every ticket
+API. Employees may access only tickets they own. Support may read and comment
+only on tickets assigned to their authenticated account or explicitly
+designated to it. Administrators may view all tickets; ticket comments remain
+disabled for administrators. Ticket status changes remain disabled for every
+role. Account role/active changes are audited.
+
+The app stores ten synthetic documents in PostgreSQL and checks role grants
+for listing, search, details, and downloads. Optional Google Calendar and Drive
+connections are per P3 user; Calendar is read-only and Drive access is limited
+to user-selected Google Docs. Google credentials are optional and are not
+simulated. The assistant is not connected to an AI model. There is no account
+deletion, password recovery, audit viewer, RAG, or approval workflow.
 
 `/health/live` confirms that the API process responds. `/health/ready` runs
 only a `SELECT 1` connectivity check and returns a generic HTTP 503 if

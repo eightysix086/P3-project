@@ -52,6 +52,21 @@
       "justMyCode": true
     },
     {
+      "name": "P3: Install backend requirements",
+      "type": "debugpy",
+      "request": "launch",
+      "python": "${workspaceFolder}/.venv/bin/python",
+      "module": "pip",
+      "args": ["install", "-r", "requirements.txt"],
+      "cwd": "${workspaceFolder}/backend",
+      "envFile": "${workspaceFolder}/.env",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}/backend"
+      },
+      "console": "integratedTerminal",
+      "justMyCode": true
+    },
+    {
       "name": "P3: Prepare demo accounts",
       "type": "debugpy",
       "request": "launch",

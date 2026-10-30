@@ -6,12 +6,13 @@ from pathlib import Path
 from fastapi import FastAPI, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.database import database_is_ready
 from app.auth import router as auth_router
 from app.accounts import router as accounts_router
+from app.documents import router as documents_router
+from app.google import router as google_router
 from app.tickets import router as tickets_router
 
 
@@ -28,6 +29,9 @@ static_directory = Path(
 ).resolve()
 if not (static_directory / "index.html").is_file():
     raise RuntimeError("The P3 web interface files are not available.")
+for asset_name in ("app.js", "style.css"):
+    if not (static_directory / asset_name).is_file():
+        raise RuntimeError("The P3 web interface assets are not available.")
 
 app = FastAPI(
     title="P3 Support API",
@@ -45,13 +49,14 @@ app.add_middleware(
 app.include_router(auth_router)
 app.include_router(tickets_router)
 app.include_router(accounts_router)
-app.mount("/assets", StaticFiles(directory=static_directory), name="assets")
+app.include_router(documents_router)
+app.include_router(google_router)
 
 
 @app.middleware("http")
 async def disable_private_api_caching(request: Request, call_next):
     response = await call_next(request)
-    if request.url.path.startswith(("/auth/", "/tickets", "/admin/")):
+    if request.url.path.startswith(("/auth/", "/tickets", "/admin/", "/documents", "/google/")):
         response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -71,6 +76,16 @@ def validation_error_handler(
 @app.get("/", include_in_schema=False)
 def web_interface() -> FileResponse:
     return FileResponse(static_directory / "index.html")
+
+
+@app.get("/assets/app.js", include_in_schema=False)
+def javascript_asset() -> FileResponse:
+    return FileResponse(static_directory / "app.js", media_type="text/javascript")
+
+
+@app.get("/assets/style.css", include_in_schema=False)
+def stylesheet_asset() -> FileResponse:
+    return FileResponse(static_directory / "style.css", media_type="text/css")
 
 
 @app.get("/health/live", tags=["health"])

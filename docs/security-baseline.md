@@ -4,10 +4,10 @@
 
 ## Current availability
 
-The normal local application has synthetic-user login, role-scoped ticket
-operations, and audit records for synthetic-account administration. It has no
-agent, document repository, RAG, or sensitive-action approval flow. There is no
-separate baseline service, enable flag,
+The normal local application has synthetic-user login, role-scoped ticket and
+document operations, optional per-user Google Calendar/Drive connections, and
+audit records for synthetic-account administration. It has no agent, RAG, or
+sensitive-action approval flow. There is no separate baseline service, enable flag,
 baseline database, approved attack-input corpus, or recorded baseline result.
 Do not weaken the secure application or run attack inputs against it as a
 substitute for an isolated baseline.

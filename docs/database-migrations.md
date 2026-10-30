@@ -43,6 +43,29 @@ comments. The downgrade refuses to proceed if support assignments, additional
 synthetic accounts, or account audit events exist, so those records are not
 silently discarded.
 
+## Revision `20261029_0003`
+
+The third revision is additive. It:
+
+- replaces Support's broad synthetic-owner ticket grant with assignment-based
+  access and adds an explicit per-Support-user designation table;
+- grants administrators read access to all tickets while leaving administrator
+  ticket comments disabled; employee ownership and status restrictions remain;
+- creates ten clearly labeled fictional documents in PostgreSQL with role ACLs:
+  five administrator-only, three administrator-and-support, and two for the
+  administrator, support, and employee roles;
+- adds per-P3-user Google connection storage and per-user Google Drive selection
+  records. OAuth token bytes are encrypted by the application before storage;
+- adds named role permissions for ticket access and the role-scoped document
+  library.
+
+No existing ticket, comment, user, role assignment, or account audit data is
+deleted or rewritten. Previously broad Support grants are removed so the new
+assignment policy applies immediately. Existing tickets keep their current
+assignees; unassigned tickets are not automatically exposed to Support. The
+downgrade refuses to remove connected Google accounts or explicit ticket
+grants.
+
 The chosen Starlette signed-cookie session approach does not require a session
 table. Password hashes live with user records because this milestone uses
 local synthetic passwords rather than an external identity provider. No
@@ -63,10 +86,10 @@ and connect only to a loopback host and the `p3_dev` or `p3_test` database.
 2. Select **P3: Inspect local database**. It prints the public
    table list and recorded Alembic revision without changing the database.
 3. Select **P3: Apply database migration** to upgrade through the latest
-   revision. An empty database receives both revisions; a database already at
-   `20261023_0001` receives only the additive `20261023_0002` revision. If
-   application tables exist without an Alembic revision, stop and review the
-   database before applying anything.
+   revision. An empty database receives all three revisions. A database at
+   `20261023_0001` or `20261023_0002` receives only the missing additive
+   revisions. If application tables exist without an Alembic revision, stop
+   and review the database before applying anything.
 
 Do not reset or drop an existing database to apply the additive revision.
 

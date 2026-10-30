@@ -11,10 +11,11 @@
 # What are we building?
 # Describe the purpose of the system and the security problem we are investigating.
 
-We are developing a secure enterprise AI agent for a fictional company.
-
-The agent will process support tickets, retrieve authorized company
-information through RAG, and use controlled tools.
+We are developing a secure enterprise support demo for a fictional company.
+The long-term project may add AI, authorized retrieval, and controlled tools.
+The current local demo provides authenticated tickets, role-authorized
+synthetic documents, and optional read-only Google Calendar/Drive connections.
+It does not implement or call an AI model.
 
 Security must be enforced independently of the LLM.
 
@@ -29,10 +30,11 @@ Security must be enforced independently of the LLM.
 # Users and roles
 # PostgreSQL database
 # Ticket system
-# AI agent / LLM
-# Controlled agent tools
-# RAG
-# pgvector
+# Optional future AI agent / LLM
+# Optional future controlled agent tools
+# Optional future RAG and pgvector
+# Synthetic document library with backend role ACLs
+# Optional per-user, read-only Google Calendar and Drive access
 # Authorization / policy layer
 # Human approval for selected sensitive actions
 # Audit logging
@@ -61,17 +63,18 @@ Security must be enforced independently of the LLM.
 ### Employee
 # Normal authenticated company user.
 # Can create tickets and view/comment only on tickets they own.
-# Can interact with the AI agent.
+# AI interaction is not implemented in the current local demo.
 # Can access only authorized company information.
 
 ### Support
 # Synthetic support account for ticket support.
-# Can view and comment on tickets owned by synthetic demo accounts.
+# Can view and comment only on tickets assigned to the authenticated support
+# user or explicitly designated to that user.
 # Cannot create tickets, manage accounts or roles, or change ticket status.
 
 ### Administrator
 # Can manage synthetic demo accounts and their role assignments.
-# Does not automatically receive access to ticket contents.
+# Can view all ticket contents and administrator-scoped documents.
 
 ### Human Approver
 # Reviews sensitive agent actions.
@@ -91,18 +94,28 @@ Security must be enforced independently of the LLM.
 
 ### Tickets
 # Users can create and view authorized support tickets.
-# Tickets can contain comments and statuses.
+# Authorized users can comment. Status changes stay disabled until a policy is approved.
+
+### Documents
+# Ten synthetic documents use backend-enforced role grants: five
+# administrator-only, three administrator/support, and two shared by the
+# administrator, support, and employee demo roles.
+
+### Google Connections
+# Each P3 account may connect its own Google account.
+# Calendar reads are read-only; Drive access is limited to Google Docs chosen
+# by the user through Picker, with P3 ownership enforced on each request.
+# OAuth refresh tokens remain encrypted in the backend.
 
 ### Agent
-# AI agent processes user requests and tickets.
-# Agent can request actions through controlled tools.
+# AI agent processing is not implemented in the current local demo.
 
 ### RAG
 # Agent can retrieve relevant company documents.
 # Retrieval must respect user permissions.
 
 ### Controlled Tools
-# Agent only receives explicitly defined capabilities.
+# Any future agent only receives explicitly defined capabilities.
 # No unrestricted SQL, shell or system access.
 
 ### Authorization
@@ -246,7 +259,7 @@ Possible tools:
 # FastAPI
 
 ### Frontend
-# React
+# HTML, CSS, and vanilla JavaScript
 
 ### Database
 # PostgreSQL
@@ -255,8 +268,7 @@ Possible tools:
 # pgvector
 
 ### AI
-# API-based LLM
-# Python agent implementation
+# AI (future scope only; not part of the current local demo)
 
 ### Deployment / Development
 # Docker Compose
@@ -464,10 +476,16 @@ User
 ### Decision 007
 # The demo uses employee, support, administrator, and human_approver roles.
 # Role permissions are enforced by the backend from database permission grants.
-# Support may read/comment on synthetic demo tickets; administrators manage only
-# synthetic demo accounts and role assignments; neither receives other ticket
-# permissions by implication. Human approval is not implemented in this demo.
+# Employees create/read/comment only on owned tickets. Support may read/comment
+# only when assigned or explicitly designated. Administrators may read all
+# tickets but do not comment. Role-scoped documents are enforced server-side.
 # Ticket status changes remain disabled for all roles.
+
+### Decision 008
+# Google is optional in the local demo. Calendar access is read-only; Drive is
+# limited to user-selected Google Docs and P3-user-scoped references. OAuth
+# tokens remain encrypted on the backend; Picker gets only a transient access
+# token when the user opens Picker.
 
 ---
 
@@ -479,9 +497,10 @@ Current phase:
 Local demo implementation
 
 Currently working on:
-Server-enforced role permissions, synthetic account management, and VS Code
-demonstration workflow.
+Local role-scoped ticket and document access, optional read-only Google
+connections, and the VS Code demonstration workflow.
 
 Next:
-Apply the additive role-policy migration to the intended local PostgreSQL
-database and demonstrate the three featured synthetic accounts from VS Code.
+Keep the local PostgreSQL migration and the three featured synthetic accounts
+in sync with the VS Code demonstration workflow. AI remains out of this local
+demo milestone.

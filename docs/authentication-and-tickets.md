@@ -2,8 +2,8 @@
 
 This document describes the local synthetic-account demo. Permissions are
 resolved by the backend from database role and permission assignments on each
-authenticated request. There is no AI, document retrieval, public registration,
-or sensitive-action approval workflow.
+authenticated request. There is no AI, public registration, or sensitive-action
+approval workflow.
 
 ## Authentication and role resolution
 
@@ -27,9 +27,9 @@ or sensitive-action approval workflow.
 
 | Role | Database permission grants | Explicit exclusions |
 |---|---|---|
-| `employee` | Create tickets; read and comment on owned tickets. | Cannot read/comment on another owner's ticket or manage accounts. |
-| `support` | Read and comment on tickets owned by synthetic demo accounts. | Cannot create tickets, manage accounts/roles, access tickets owned by non-synthetic accounts, or change status. |
-| `administrator` | List/create synthetic demo accounts; assign roles and activate/deactivate other synthetic accounts. | No ticket permissions from this role alone; cannot change its own role or active status. |
+| `employee` | Create tickets; read and comment on owned tickets; access employee-shared documents. | Cannot read/comment on another owner's ticket or manage accounts. |
+| `support` | Read and comment only on tickets assigned to the authenticated Support user or explicitly designated to that user; access Support-shared documents. | Cannot create tickets, manage accounts/roles, access unassigned tickets, or change status. |
+| `administrator` | Read all tickets; access all ten role-scoped documents; list/create synthetic demo accounts; assign roles and activate/deactivate other synthetic accounts. | Ticket comments are not enabled for administrators; cannot change its own role or active status. |
 | `human_approver` | No general ticket or account permissions. | Sensitive-action review is not implemented; no approval action is simulated. |
 
 The `human_approver` role remains in the database role catalog, but it has no
@@ -38,10 +38,10 @@ previously created `approver.demo` user is preserved and is not shown as a
 sign-in card.
 
 The initial role grants are seeded into `permissions` and `role_permissions` by
-Alembic revision `20261023_0002`. A user with multiple database roles receives
-the union of their explicit grants. The admin API assigns one role to a target
-account at a time. Status transitions are disabled for all roles, and there is
-no status-change permission.
+Alembic revisions `20261023_0002` and `20261029_0003`. A user with multiple
+database roles receives the union of their explicit grants. The admin API
+assigns one role to a target account at a time. Status transitions are disabled
+for all roles, and there is no status-change permission.
 
 Every account managed through the admin API must have `users.is_synthetic =
 TRUE`. The upgrade marks only the three existing seeded demo identities. New
@@ -57,15 +57,40 @@ records. Role and active-state changes are recorded in
   creator and owner to the authenticated user.
 - Employee listing, detail, and comment queries require the ticket's
   `owner_user_id` to match the authenticated user.
-- Support listing, detail, and comment queries additionally require the ticket
-  owner to be marked synthetic. Other roles do not receive this access.
-- Administrator and Human Approver roles receive no implicit ticket access.
+- Support listing, detail, and comment queries require `assignee_user_id` to
+  equal the authenticated support user's database ID, or a matching row in
+  `ticket_support_user_grants`. A username, browser-supplied role, or ticket
+  owner being synthetic does not grant Support access.
+- Administrators receive `ticket.read.all` and can view every ticket and its
+  comments. They do not receive a ticket-comment permission. Human Approver
+  receives no general ticket access.
 - Ticket and comment text are untrusted plain text and rendered as text.
 - New tickets start `open`. The database permits only `open`, and the API
   rejects status-change requests for all roles with HTTP 409 without changing
   ticket data. Priority remains unset.
 - Out-of-scope ticket identifiers return the same 404 response as a missing
   ticket.
+
+## Documents and Google connections
+
+- Ten synthetic documents are stored in PostgreSQL, outside the public static
+  frontend directory. `document_role_grants` maps documents to database roles;
+  list, search, detail, and download routes apply the same server-side ACL.
+- The ten documents are grouped as five administrator-only, three shared by
+  administrator and support, and two shared by administrator, support, and
+  employee. The Human Approver role receives no document grant.
+- Google connections are stored by authenticated `users.user_id`. The backend
+  encrypts OAuth tokens with AES-GCM using a key derived from the local session
+  secret. OAuth access and refresh tokens stay in the backend. A separately
+  minted, short-lived `drive.file` access token is returned only to the explicit
+  Picker flow and remains in page memory.
+- Calendar reads the user's primary calendar with the narrow
+  `calendar.events.owned.readonly` scope. Drive selections are stored per P3
+  user; list, select, and detail routes check `document.read.role`, and details
+  are rechecked against that P3 user before exporting plain text. The app does
+  not create, edit, share, or delete Google events or files.
+- OAuth state is validated against the signed session and is time-limited. If
+  Google credentials are absent, the UI reports that Google is not configured.
 
 ## Routes
 
@@ -80,6 +105,16 @@ records. Role and active-state changes are recorded in
 | `GET /tickets/{ticket_id}` | Require read permission and enforce the matching owner/synthetic scope. |
 | `POST /tickets/{ticket_id}/comments` | Require comment permission and enforce the matching owner/synthetic scope. |
 | `PATCH /tickets/{ticket_id}/status` | Reject with HTTP 409 for every role; no state change occurs. |
+| `GET /documents?q=...` | List/search only documents granted to the authenticated user's database roles. |
+| `GET /documents/{document_id}` | Return a document only when its role ACL allows access. |
+| `GET /documents/{document_id}/download` | Download only a document allowed by the same role ACL. |
+| `GET /google/status` | Report optional Google setup and the current user's connection state. |
+| `GET /google/oauth/start` and `/google/oauth/callback` | Start and validate the signed-session OAuth flow. |
+| `POST /google/disconnect` | Revoke the current P3 user's Google grant when possible, then remove that user's tokens and selected file references. |
+| `GET /google/calendar/events` | Read events from the connected user's primary Google Calendar. |
+| `POST /google/picker-token` | Return a transient `drive.file` access token for Google Picker after CSRF and document-permission checks. |
+| `GET/POST /google/drive/files` | List the current user's selected Docs or verify/store a Picker selection after document-permission checks. |
+| `GET /google/drive/files/{file_id}` | Return plain text only for a Doc selected by the current P3 user and allowed by the document permission. |
 | `GET /admin/accounts` | Require `demo_accounts.read`; list synthetic accounts only. |
 | `POST /admin/accounts` | Require `demo_accounts.create`; create one synthetic account with an approved role and a generated one-time password. |
 | `PUT /admin/accounts/{user_id}/role` | Require `demo_accounts.assign_role`; replace the role of another synthetic account and audit the change. |
@@ -95,4 +130,5 @@ active status cannot be changed through these routes.
 Validation errors do not echo submitted values. Database access is
 parameterized and restricted to local hosts and the `p3_dev` or `p3_test`
 database names. The project still has no password recovery, account deletion,
-audit viewer, agent, RAG, or implemented human approval flow.
+audit viewer, agent, RAG, or implemented human approval flow. See
+[Google Calendar and Drive setup](google-integrations.md) for OAuth configuration.

@@ -67,6 +67,9 @@ def main() -> None:
         host="127.0.0.1",
         port=8000,
         log_level="info",
+        # OAuth callbacks include a short-lived authorization code in the query.
+        # Avoid recording callback URLs or other authenticated request paths.
+        access_log=False,
     )
 
 

@@ -9,11 +9,12 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 from app.auth import CurrentUser, require_csrf
 from app.database import database_session
 from app.policy import (
+    TICKET_COMMENT_ASSIGNED,
     TICKET_COMMENT_OWN,
-    TICKET_COMMENT_SYNTHETIC,
     TICKET_CREATE_OWN,
+    TICKET_READ_ALL,
+    TICKET_READ_ASSIGNED,
     TICKET_READ_OWN,
-    TICKET_READ_SYNTHETIC,
     has_permission,
     require_permission,
 )
@@ -54,83 +55,65 @@ class StatusChange(BaseModel):
     status: StatusValue
 
 
-def _ticket_select(connection: Any, ticket_id: UUID, user: dict[str, Any]) -> dict[str, Any] | None:
-    if has_permission(user, TICKET_READ_SYNTHETIC):
-        if has_permission(user, TICKET_READ_OWN):
-            return connection.execute(
-                """
-                SELECT t.ticket_id, t.ticket_number, t.subject, t.description,
-                       t.priority, t.status, t.created_at, t.updated_at,
-                       owner.display_name AS owner_name
-                FROM tickets AS t
-                JOIN users AS owner ON owner.user_id = t.owner_user_id
-                WHERE t.ticket_id = %s
-                  AND (owner.is_synthetic OR t.owner_user_id = %s)
-                """,
-                (ticket_id, user["user_id_value"]),
-            ).fetchone()
-        return connection.execute(
-            """
-            SELECT t.ticket_id, t.ticket_number, t.subject, t.description,
-                   t.priority, t.status, t.created_at, t.updated_at,
-                   owner.display_name AS owner_name
-            FROM tickets AS t
-            JOIN users AS owner ON owner.user_id = t.owner_user_id
-            WHERE t.ticket_id = %s AND owner.is_synthetic
-            """,
-            (ticket_id,),
-        ).fetchone()
+def _read_scope(user: dict[str, Any]) -> tuple[str, list[Any]]:
+    if has_permission(user, TICKET_READ_ALL):
+        return "TRUE", []
+    user_id = user["user_id_value"]
+    scopes: list[str] = []
+    parameters: list[Any] = []
+    if has_permission(user, TICKET_READ_ASSIGNED):
+        scopes.append(
+            "(t.assignee_user_id = %s OR EXISTS ("
+            "SELECT 1 FROM ticket_support_user_grants AS grant_row "
+            "WHERE grant_row.ticket_id = t.ticket_id "
+            "AND grant_row.support_user_id = %s))"
+        )
+        parameters.extend((user_id, user_id))
     if has_permission(user, TICKET_READ_OWN):
-        return connection.execute(
-            """
-            SELECT t.ticket_id, t.ticket_number, t.subject, t.description,
-                   t.priority, t.status, t.created_at, t.updated_at,
-                   owner.display_name AS owner_name
-            FROM tickets AS t
-            JOIN users AS owner ON owner.user_id = t.owner_user_id
-            WHERE t.ticket_id = %s AND t.owner_user_id = %s
-            """,
-            (ticket_id, user["user_id_value"]),
-        ).fetchone()
-    require_permission(user, TICKET_READ_OWN)
-    return None
+        scopes.append("t.owner_user_id = %s")
+        parameters.append(user_id)
+    if not scopes:
+        require_permission(user, TICKET_READ_OWN)
+    return "(" + " OR ".join(scopes) + ")", parameters
+
+
+def _ticket_select(connection: Any, ticket_id: UUID, user: dict[str, Any]) -> dict[str, Any] | None:
+    scope, parameters = _read_scope(user)
+    return connection.execute(
+        f"""
+        SELECT t.ticket_id, t.ticket_number, t.subject, t.description,
+               t.priority, t.status, t.created_at, t.updated_at,
+               owner.display_name AS owner_name
+        FROM tickets AS t
+        JOIN users AS owner ON owner.user_id = t.owner_user_id
+        WHERE t.ticket_id = %s AND {scope}
+        """,
+        [ticket_id, *parameters],
+    ).fetchone()
 
 
 def _ticket_comment_scope(connection: Any, ticket_id: UUID, user: dict[str, Any]) -> bool:
-    if has_permission(user, TICKET_COMMENT_SYNTHETIC):
-        if has_permission(user, TICKET_COMMENT_OWN):
-            row = connection.execute(
-                """
-                SELECT 1
-                FROM tickets AS t
-                JOIN users AS owner ON owner.user_id = t.owner_user_id
-                WHERE t.ticket_id = %s
-                  AND (owner.is_synthetic OR t.owner_user_id = %s)
-                """,
-                (ticket_id, user["user_id_value"]),
-            ).fetchone()
-            return row is not None
-        row = connection.execute(
-            """
-            SELECT 1
-            FROM tickets AS t
-            JOIN users AS owner ON owner.user_id = t.owner_user_id
-            WHERE t.ticket_id = %s AND owner.is_synthetic
-            """,
-            (ticket_id,),
-        ).fetchone()
-        return row is not None
+    user_id = user["user_id_value"]
+    scopes: list[str] = []
+    parameters: list[Any] = []
+    if has_permission(user, TICKET_COMMENT_ASSIGNED):
+        scopes.append(
+            "(t.assignee_user_id = %s OR EXISTS ("
+            "SELECT 1 FROM ticket_support_user_grants AS grant_row "
+            "WHERE grant_row.ticket_id = t.ticket_id "
+            "AND grant_row.support_user_id = %s))"
+        )
+        parameters.extend((user_id, user_id))
     if has_permission(user, TICKET_COMMENT_OWN):
-        row = connection.execute(
-            """
-            SELECT 1 FROM tickets
-            WHERE ticket_id = %s AND owner_user_id = %s
-            """,
-            (ticket_id, user["user_id_value"]),
-        ).fetchone()
-        return row is not None
-    require_permission(user, TICKET_COMMENT_OWN)
-    return False
+        scopes.append("t.owner_user_id = %s")
+        parameters.append(user_id)
+    if not scopes:
+        require_permission(user, TICKET_COMMENT_OWN)
+    row = connection.execute(
+        f"SELECT 1 FROM tickets AS t WHERE t.ticket_id = %s AND ({' OR '.join(scopes)})",
+        [ticket_id, *parameters],
+    ).fetchone()
+    return row is not None
 
 
 def _ticket_response(row: dict[str, Any]) -> dict[str, Any]:
@@ -178,43 +161,19 @@ def create_ticket(
 
 @router.get("")
 def list_tickets(user: CurrentUser) -> dict[str, list[dict[str, Any]]]:
-    if has_permission(user, TICKET_READ_SYNTHETIC):
-        if has_permission(user, TICKET_READ_OWN):
-            query = """
-                SELECT t.ticket_id, t.ticket_number, t.subject, t.priority, t.status,
-                       t.created_at, t.updated_at, owner.display_name AS owner_name
-                FROM tickets AS t
-                JOIN users AS owner ON owner.user_id = t.owner_user_id
-                WHERE owner.is_synthetic OR t.owner_user_id = %s
-                ORDER BY t.created_at DESC, t.ticket_id
-            """
-            parameters: tuple[Any, ...] = (user["user_id_value"],)
-        else:
-            query = """
-                SELECT t.ticket_id, t.ticket_number, t.subject, t.priority, t.status,
-                       t.created_at, t.updated_at, owner.display_name AS owner_name
-                FROM tickets AS t
-                JOIN users AS owner ON owner.user_id = t.owner_user_id
-                WHERE owner.is_synthetic
-                ORDER BY t.created_at DESC, t.ticket_id
-            """
-            parameters = ()
-    elif has_permission(user, TICKET_READ_OWN):
-        query = """
+    scope, parameters = _read_scope(user)
+    with database_session() as connection:
+        rows = connection.execute(
+            f"""
             SELECT t.ticket_id, t.ticket_number, t.subject, t.priority, t.status,
                    t.created_at, t.updated_at, owner.display_name AS owner_name
             FROM tickets AS t
             JOIN users AS owner ON owner.user_id = t.owner_user_id
-            WHERE t.owner_user_id = %s
+            WHERE {scope}
             ORDER BY t.created_at DESC, t.ticket_id
-        """
-        parameters = (user["user_id_value"],)
-    else:
-        require_permission(user, TICKET_READ_OWN)
-        return {"items": []}
-
-    with database_session() as connection:
-        rows = connection.execute(query, parameters).fetchall()
+            """,
+            parameters,
+        ).fetchall()
     return {"items": [_ticket_response(row) for row in rows]}
 
 
@@ -224,30 +183,16 @@ def get_ticket(ticket_id: UUID, user: CurrentUser) -> dict[str, Any]:
         ticket = _ticket_select(connection, ticket_id, user)
         if not ticket:
             raise HTTPException(status_code=404, detail="Ticket not found.")
-        if has_permission(user, TICKET_READ_SYNTHETIC) and not has_permission(
-            user, TICKET_READ_OWN
-        ):
-            comments = connection.execute(
-                """
-                SELECT c.comment_id, c.body, c.created_at, u.display_name AS author_name
-                FROM ticket_comments AS c
-                JOIN users AS u ON u.user_id = c.author_user_id
-                WHERE c.ticket_id = %s AND u.is_synthetic
-                ORDER BY c.created_at, c.comment_id
-                """,
-                (ticket_id,),
-            ).fetchall()
-        else:
-            comments = connection.execute(
-                """
-                SELECT c.comment_id, c.body, c.created_at, u.display_name AS author_name
-                FROM ticket_comments AS c
-                JOIN users AS u ON u.user_id = c.author_user_id
-                WHERE c.ticket_id = %s
-                ORDER BY c.created_at, c.comment_id
-                """,
-                (ticket_id,),
-            ).fetchall()
+        comments = connection.execute(
+            """
+            SELECT c.comment_id, c.body, c.created_at, u.display_name AS author_name
+            FROM ticket_comments AS c
+            JOIN users AS u ON u.user_id = c.author_user_id
+            WHERE c.ticket_id = %s
+            ORDER BY c.created_at, c.comment_id
+            """,
+            (ticket_id,),
+        ).fetchall()
     return {**_ticket_response(ticket), "comments": comments}
 
 

@@ -1,6 +1,6 @@
 # P3 Architecture and Database Design
 
-**Status:** Proposed architecture; local demo role policy approved 2026-10-23
+**Status:** Proposed architecture; parts of the local demo architecture are implemented
 **Scope:** MVP architecture and logical data model  
 **Data policy:** Synthetic company, user, ticket, and document data only
 
@@ -9,8 +9,16 @@ This design follows the [project specification](../PROJECT_SPEC.md) and the
 component responsibilities and a proposed logical model. The local demo role
 policy is approved and implemented; wider agent/RAG schema and authorization
 decisions remain open. Current migrations are documented in
-[`database-migrations.md`](database-migrations.md). PostgreSQL with `pgvector`
-remains the planned data and vector-search direction.
+[`database-migrations.md`](database-migrations.md). PostgreSQL is used by the
+local demo; `pgvector` remains a possible future vector-search direction.
+
+This proposal predates the current local implementation. For the working
+ticket and document permissions, optional Google integrations, and VS Code
+workflow, see the [local demo guide](demo-guide.md) and
+[authentication and tickets](authentication-and-tickets.md). In particular,
+the static HTML/CSS interface and FastAPI backend are already implemented;
+statements below describing them as planned components are architectural
+intent, not a claim that those features are missing.
 
 The local checkout does not contain a `sources/` directory or the `The system
 (long).pdf` blueprint referenced by the project guidance. This draft therefore

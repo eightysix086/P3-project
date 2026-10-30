@@ -16,13 +16,25 @@ const ticketDetail = document.getElementById("ticket-detail");
 const commentForm = document.getElementById("comment-form");
 const commentBody = document.getElementById("comment-body");
 const pageNames = ["assistant", "tickets", "calendar", "documents"];
+const pickerButton = document.getElementById("pick-drive-file");
 
 let csrfToken = "";
 let currentUser = null;
 let tickets = [];
 let selectedTicketId = null;
-let ticketRequestId = 0;
 let detailRequestId = 0;
+let calendarRequestId = 0;
+let documentRequestId = 0;
+let documentDetailRequestId = 0;
+let ticketsRequestId = 0;
+let calendarEvents = [];
+let calendarLoading = false;
+let googleConnection = null;
+let p3Documents = [];
+let driveDocuments = [];
+let pickerTokenInMemory = null;
+let pickerScriptPromise = null;
+let documentReturnFocus = null;
 const today = new Date();
 let visibleMonth = new Date(today.getFullYear(), today.getMonth(), 1);
 
@@ -94,10 +106,7 @@ function showAuthenticated(user, landOnAssistant = false) {
 	document.getElementById("user-role").textContent = roleLabel(user.roles);
 	const initials = user.display_name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
 	document.getElementById("user-avatar").textContent = initials || "U";
-
-	if (landOnAssistant || !pageNames.includes(window.location.hash.slice(1))) {
-		replaceRoute("assistant");
-	}
+	if (landOnAssistant || !pageNames.includes(window.location.hash.slice(1))) replaceRoute("assistant");
 	void routeToCurrentPage(false);
 }
 
@@ -113,13 +122,32 @@ function clearTicketView() {
 	ticketEmpty.hidden = true;
 }
 
+function clearGoogleViews() {
+	googleConnection = null;
+	calendarEvents = [];
+	calendarLoading = false;
+	driveDocuments = [];
+	documentRequestId += 1;
+	calendarRequestId += 1;
+	if (pickerTokenInMemory) pickerTokenInMemory = null;
+	document.getElementById("drive-document-list").replaceChildren();
+	document.getElementById("calendar-event-list").replaceChildren();
+	document.getElementById("document-detail-panel").hidden = true;
+	setMessage(document.getElementById("calendar-message"), "");
+	setMessage(document.getElementById("documents-message"), "");
+}
+
 function showLogin(message = "") {
 	csrfToken = "";
 	currentUser = null;
 	document.getElementById("assistant-prompt").value = "";
 	ticketRequestId += 1;
 	detailRequestId += 1;
+	ticketsRequestId += 1;
+	documentDetailRequestId += 1;
 	clearTicketView();
+	clearGoogleViews();
+	p3Documents = [];
 	appShell.hidden = true;
 	loginView.hidden = false;
 	loginForm.reset();
@@ -127,7 +155,7 @@ function showLogin(message = "") {
 	demoAccountCards.forEach((card) => card.setAttribute("aria-pressed", "false"));
 	setMessage(appMessage, "");
 	setMessage(loginMessage, message, Boolean(message));
-	window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
+	window.history.replaceState(null, "", window.location.pathname);
 }
 
 function displayApiError(error, target = appMessage) {
@@ -138,9 +166,17 @@ function displayApiError(error, target = appMessage) {
 	setMessage(target, error instanceof ApiError ? error.message : "The service is unavailable. Try again.", true);
 }
 
-function formatDate(value) {
+function displayGoogleError(error, target) {
+	if (error instanceof ApiError && error.statusCode === 409 && googleConnection?.connected) {
+		googleConnection.needs_reconnect = true;
+		renderGoogleConnection();
+	}
+	displayApiError(error, target);
+}
+
+function formatDate(value, options = {}) {
 	const date = new Date(value);
-	return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
+	return Number.isNaN(date.getTime()) ? "" : date.toLocaleString(undefined, options);
 }
 
 function statusClass(value) {
@@ -157,7 +193,6 @@ function renderTicketList() {
 		button.className = "ticket-row";
 		button.setAttribute("aria-pressed", String(ticket.ticket_id === selectedTicketId));
 		button.addEventListener("click", () => void selectTicket(ticket.ticket_id));
-
 		const copy = document.createElement("span");
 		copy.className = "ticket-row-copy";
 		const number = document.createElement("span");
@@ -170,7 +205,6 @@ function renderTicketList() {
 		owner.textContent = ticket.owner_name || "";
 		copy.append(number, subject);
 		if (owner.textContent) copy.append(owner);
-
 		const status = document.createElement("span");
 		status.className = `status-pill ${statusClass(ticket.status)}`;
 		status.textContent = ticket.status.replaceAll("_", " ");
@@ -224,20 +258,15 @@ async function selectTicket(ticketId) {
 		const ticket = await api(`/tickets/${encodeURIComponent(ticketId)}`);
 		if (requestId !== detailRequestId || !currentUser) return;
 		document.getElementById("ticket-detail-title").textContent = `${ticket.ticket_number} · ${ticket.subject}`;
-		document.getElementById("ticket-meta").textContent = [
-			ticket.owner_name,
-			ticket.status.replaceAll("_", " "),
-			formatDate(ticket.created_at),
-		].filter(Boolean).join(" · ");
-		const descriptionHeading = document.createElement("h3");
-		descriptionHeading.textContent = "Description";
+		document.getElementById("ticket-meta").textContent = [ticket.owner_name, ticket.status.replaceAll("_", " "), formatDate(ticket.created_at)].filter(Boolean).join(" · ");
+		const heading = document.createElement("h3");
+		heading.textContent = "Description";
 		const description = document.createElement("p");
 		description.textContent = ticket.description;
-		document.getElementById("ticket-description").replaceChildren(descriptionHeading, description);
+		document.getElementById("ticket-description").replaceChildren(heading, description);
 		renderComments(ticket.comments);
-
 		const permissions = new Set(currentUser.permissions || []);
-		commentForm.hidden = !permissions.has("ticket.comment.own") && !permissions.has("ticket.comment.synthetic");
+		commentForm.hidden = !permissions.has("ticket.comment.own") && !permissions.has("ticket.comment.assigned");
 	} catch (error) {
 		if (requestId !== detailRequestId) return;
 		ticketDetail.hidden = true;
@@ -247,7 +276,7 @@ async function selectTicket(ticketId) {
 
 async function loadTickets() {
 	if (!currentUser) return;
-	const requestId = ++ticketRequestId;
+	const requestId = ++ticketsRequestId;
 	detailRequestId += 1;
 	tickets = [];
 	selectedTicketId = null;
@@ -259,19 +288,23 @@ async function loadTickets() {
 	ticketLoadState.textContent = "Loading…";
 	try {
 		const result = await api("/tickets");
-		if (requestId !== ticketRequestId || !currentUser) return;
+		if (requestId !== ticketsRequestId || !currentUser) return;
 		tickets = result.items;
 		renderTicketList();
 		ticketLoadState.textContent = `${tickets.length} ${tickets.length === 1 ? "ticket" : "tickets"}`;
 	} catch (error) {
-		if (requestId !== ticketRequestId) return;
+		if (requestId !== ticketsRequestId) return;
 		ticketLoadState.textContent = "";
-		if (error instanceof ApiError && error.statusCode === 403) {
-			setMessage(ticketMessage, "Ticket access is not enabled for this account.");
-		} else {
-			displayApiError(error, ticketMessage);
-		}
+		if (error instanceof ApiError && error.statusCode === 403) setMessage(ticketMessage, "Ticket access is not enabled for this account.", true);
+		else displayApiError(error, ticketMessage);
 	}
+}
+
+function eventDateKey(event) {
+	if (event.all_day) return event.start || "";
+	const date = new Date(event.start);
+	if (Number.isNaN(date.getTime())) return "";
+	return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
 function renderCalendar() {
@@ -279,36 +312,397 @@ function renderCalendar() {
 	const month = visibleMonth.getMonth();
 	const monthName = visibleMonth.toLocaleDateString(undefined, { month: "long", year: "numeric" });
 	document.getElementById("calendar-month").textContent = monthName;
+	const eventMap = new Map();
+	for (const event of calendarEvents) {
+		const key = eventDateKey(event);
+		if (!key) continue;
+		if (!eventMap.has(key)) eventMap.set(key, []);
+		eventMap.get(key).push(event);
+	}
 	const firstWeekday = (new Date(year, month, 1).getDay() + 6) % 7;
 	const numberOfDays = new Date(year, month + 1, 0).getDate();
 	const weekCount = Math.ceil((firstWeekday + numberOfDays) / 7);
 	const gridStart = new Date(year, month, 1 - firstWeekday);
 	const body = document.getElementById("calendar-days");
 	body.replaceChildren();
-
 	for (let week = 0; week < weekCount; week += 1) {
 		const row = document.createElement("tr");
 		for (let weekday = 0; weekday < 7; weekday += 1) {
 			const date = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + week * 7 + weekday);
 			const cell = document.createElement("td");
-			const dateLabel = document.createElement("time");
 			const isoDate = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+			const dateLabel = document.createElement("time");
 			dateLabel.dateTime = isoDate;
 			dateLabel.textContent = String(date.getDate());
-			if (date.getMonth() !== month) cell.className = "outside-month";
-			const isToday = date.getFullYear() === today.getFullYear()
-				&& date.getMonth() === today.getMonth()
-				&& date.getDate() === today.getDate();
+			if (date.getMonth() !== month) cell.classList.add("outside-month");
+			const isToday = date.getFullYear() === today.getFullYear() && date.getMonth() === today.getMonth() && date.getDate() === today.getDate();
 			if (isToday) {
 				cell.classList.add("is-today");
 				dateLabel.setAttribute("aria-current", "date");
 			}
 			cell.append(dateLabel);
+			const dayEvents = eventMap.get(isoDate) || [];
+			if (dayEvents.length) {
+				const list = document.createElement("ul");
+				list.className = "calendar-cell-events";
+				for (const event of dayEvents.slice(0, 2)) {
+					const item = document.createElement("li");
+					item.textContent = event.summary;
+					item.title = event.summary;
+					list.append(item);
+				}
+				if (dayEvents.length > 2) {
+					const more = document.createElement("li");
+					more.className = "calendar-more";
+					more.textContent = `+${dayEvents.length - 2} more`;
+					list.append(more);
+				}
+				cell.append(list);
+			}
 			row.append(cell);
 		}
 		body.append(row);
 	}
+	const list = document.getElementById("calendar-event-list");
+	list.replaceChildren();
+	for (const event of calendarEvents) {
+		const item = document.createElement("li");
+		const date = document.createElement("time");
+		date.dateTime = event.start;
+		date.textContent = event.all_day ? formatDate(event.start, { dateStyle: "medium", timeZone: "UTC" }) : formatDate(event.start, { dateStyle: "medium", timeStyle: "short" });
+		const title = document.createElement("strong");
+		title.textContent = event.summary;
+		item.append(date, title);
+		list.append(item);
+	}
+	const empty = document.getElementById("calendar-events-empty");
+	empty.hidden = !googleConnection?.connected || calendarLoading || calendarEvents.length > 0;
+	if (!googleConnection?.connected) empty.hidden = true;
+	if (calendarEvents.length > 0) empty.hidden = true;
+	if (calendarLoading) empty.hidden = true;
 }
+
+function connectionButton(label, onClick, disabled = false, className = "secondary-button") {
+	const button = document.createElement("button");
+	button.type = "button";
+	button.className = className;
+	button.textContent = label;
+	button.disabled = disabled;
+	button.addEventListener("click", onClick);
+	return button;
+}
+
+function renderGoogleConnection() {
+	const destinations = [
+		["calendar-connection-state", "calendar-connection-actions"],
+		["drive-connection-state", "drive-connection-actions"],
+	];
+	for (const [stateId, actionsId] of destinations) {
+		const state = document.getElementById(stateId);
+		const actions = document.getElementById(actionsId);
+		actions.replaceChildren();
+		if (!googleConnection) {
+			state.textContent = "Connection status is unavailable. Reload this page to try again.";
+			continue;
+		}
+		if (!googleConnection.oauth_configured) {
+			if (googleConnection.connected) {
+				state.textContent = "Google setup is unavailable. Restore the local credentials or disconnect the saved account.";
+				actions.append(connectionButton("Disconnect", () => void disconnectGoogle(), false, "quiet-button"));
+			} else {
+				state.textContent = "Google connection is not set up in this local app yet.";
+				const connect = connectionButton("Connect Google", () => {}, true);
+				connect.setAttribute("aria-describedby", stateId);
+				actions.append(connect);
+			}
+			continue;
+		}
+		if (!googleConnection.connected) {
+			state.textContent = "No Google account is connected.";
+			actions.append(connectionButton("Connect Google", () => {
+				window.location.assign("/google/oauth/start");
+			}));
+			continue;
+		}
+		if (googleConnection.needs_reconnect) {
+			state.textContent = "Google authorization expired or was revoked. Reconnect to continue.";
+			actions.append(connectionButton("Reconnect Google", () => {
+				window.location.assign("/google/oauth/start");
+			}));
+			actions.append(connectionButton("Disconnect", () => void disconnectGoogle(), false, "quiet-button"));
+			continue;
+		}
+		state.textContent = `Connected as ${googleConnection.account_email || "Google account"}. Access is read-only.`;
+		actions.append(connectionButton("Disconnect", () => void disconnectGoogle(), false, "quiet-button"));
+	}
+	const pickerState = document.getElementById("picker-state");
+	pickerButton.disabled = !googleConnection?.connected || googleConnection?.needs_reconnect || !googleConnection?.picker_configured;
+	if (!googleConnection?.oauth_configured) pickerState.textContent = "Google connection is not set up in this local app yet.";
+	else if (!googleConnection.picker_configured) pickerState.textContent = "Drive Picker is not configured. Calendar can still be connected.";
+	else if (googleConnection.needs_reconnect) pickerState.textContent = "Reconnect Google before choosing a document.";
+	else if (!googleConnection.connected) pickerState.textContent = "Connect Google Drive to choose a document. You can open only files selected through Picker.";
+	else pickerState.textContent = "Choose a Google Doc. Selected documents are stored for this P3 account only.";
+	renderCalendar();
+}
+
+async function loadGoogleStatus() {
+	try {
+		googleConnection = await api("/google/status");
+		renderGoogleConnection();
+		return googleConnection;
+	} catch (error) {
+		googleConnection = null;
+		renderGoogleConnection();
+		displayApiError(error, document.getElementById("calendar-message"));
+		return null;
+	}
+}
+
+async function disconnectGoogle() {
+	try {
+		const pickerConfigured = Boolean(googleConnection?.picker_configured);
+		const oauthConfigured = Boolean(googleConnection?.oauth_configured);
+		const result = await api("/google/disconnect", { method: "POST" });
+		clearGoogleViews();
+		googleConnection = { oauth_configured: oauthConfigured, picker_configured: pickerConfigured, connected: false };
+		renderGoogleConnection();
+		const message = window.location.hash === "#documents"
+			? document.getElementById("documents-message")
+			: document.getElementById("calendar-message");
+		setMessage(
+			message,
+			result?.google_access_revoked
+				? "Google account disconnected and Google access revoked."
+				: "Disconnected from this P3 account. Google could not confirm revocation; remove Company X from your Google Account connections if needed.",
+			!result?.google_access_revoked,
+		);
+		driveDocuments = [];
+		renderDriveDocuments();
+	} catch (error) {
+		const message = window.location.hash === "#documents"
+			? document.getElementById("documents-message")
+			: document.getElementById("calendar-message");
+		displayApiError(error, message);
+	}
+}
+
+async function loadCalendarEvents() {
+	if (!currentUser || !googleConnection?.connected) {
+		calendarEvents = [];
+		calendarLoading = false;
+		renderCalendar();
+		return;
+	}
+	const requestId = ++calendarRequestId;
+	calendarLoading = true;
+	setMessage(document.getElementById("calendar-message"), "Loading calendar events…");
+	renderCalendar();
+	const start = new Date(Date.UTC(visibleMonth.getFullYear(), visibleMonth.getMonth(), 1));
+	const end = new Date(Date.UTC(visibleMonth.getFullYear(), visibleMonth.getMonth() + 1, 1));
+	try {
+		const query = new URLSearchParams({ timeMin: start.toISOString(), timeMax: end.toISOString() });
+		const result = await api(`/google/calendar/events?${query}`);
+		if (requestId !== calendarRequestId || !currentUser) return;
+		calendarEvents = result.items;
+		calendarLoading = false;
+		setMessage(document.getElementById("calendar-message"), `${calendarEvents.length} ${calendarEvents.length === 1 ? "event" : "events"} in this month.`);
+		renderCalendar();
+	} catch (error) {
+		if (requestId !== calendarRequestId) return;
+		calendarLoading = false;
+		calendarEvents = [];
+		renderCalendar();
+		displayGoogleError(error, document.getElementById("calendar-message"));
+	}
+}
+
+function renderP3Documents() {
+	const list = document.getElementById("document-list");
+	const empty = document.getElementById("document-empty");
+	list.replaceChildren();
+	for (const item of p3Documents) {
+		const row = document.createElement("li");
+		const copy = document.createElement("div");
+		copy.className = "document-row-copy";
+		const title = document.createElement("strong");
+		title.textContent = item.title;
+		const excerpt = document.createElement("p");
+		excerpt.textContent = item.excerpt;
+		const source = document.createElement("span");
+		source.className = "document-source";
+		source.textContent = item.source;
+		copy.append(title, excerpt, source);
+		const actions = document.createElement("div");
+		actions.className = "document-row-actions";
+		actions.append(connectionButton("Open", () => void openP3Document(item.document_id), false, "quiet-button"));
+		const download = document.createElement("a");
+		download.className = "document-download";
+		download.href = `/documents/${encodeURIComponent(item.document_id)}/download`;
+		download.textContent = "Download";
+		download.setAttribute("aria-label", `Download ${item.title}`);
+		actions.append(download);
+		row.append(copy, actions);
+		list.append(row);
+	}
+	empty.hidden = p3Documents.length > 0;
+	document.getElementById("document-load-state").textContent = `${p3Documents.length} ${p3Documents.length === 1 ? "document" : "documents"}`;
+}
+
+function renderDriveDocuments() {
+	const list = document.getElementById("drive-document-list");
+	const empty = document.getElementById("drive-document-empty");
+	list.replaceChildren();
+	for (const file of driveDocuments) {
+		const row = document.createElement("li");
+		const copy = document.createElement("div");
+		copy.className = "document-row-copy";
+		const title = document.createElement("strong");
+		title.textContent = file.name;
+		const source = document.createElement("span");
+		source.className = "document-source";
+		source.textContent = file.source;
+		copy.append(title, source);
+		const actions = document.createElement("div");
+		actions.className = "document-row-actions";
+		actions.append(connectionButton("Open", () => void openDriveDocument(file.file_id), false, "quiet-button"));
+		row.append(copy, actions);
+		list.append(row);
+	}
+	empty.hidden = driveDocuments.length > 0;
+}
+
+async function loadDocuments() {
+	if (!currentUser) return;
+	const requestId = ++documentRequestId;
+	const message = document.getElementById("documents-message");
+	const query = document.getElementById("document-search-input").value.trim();
+	setMessage(message, "Loading available documents…");
+	document.getElementById("document-load-state").textContent = "Loading…";
+	try {
+		const path = query ? `/documents?q=${encodeURIComponent(query)}` : "/documents";
+		const result = await api(path);
+		if (requestId !== documentRequestId || !currentUser) return;
+		p3Documents = result.items;
+		renderP3Documents();
+		setMessage(message, "");
+	} catch (error) {
+		if (requestId !== documentRequestId) return;
+		p3Documents = [];
+		renderP3Documents();
+		if (error instanceof ApiError && error.statusCode === 403) setMessage(message, "Document access is not enabled for this account.", true);
+		else displayApiError(error, message);
+	}
+	if (requestId !== documentRequestId) return;
+	if (!googleConnection || !googleConnection.connected) {
+		driveDocuments = [];
+		renderDriveDocuments();
+		return;
+	}
+	try {
+		const result = await api("/google/drive/files");
+		if (requestId !== documentRequestId || !currentUser) return;
+		driveDocuments = result.items;
+		renderDriveDocuments();
+	} catch (error) {
+		if (requestId === documentRequestId) displayGoogleError(error, message);
+	}
+}
+
+async function openDocumentDetail(title, source, request) {
+	const panel = document.getElementById("document-detail-panel");
+	const titleNode = document.getElementById("document-detail-title");
+	const bodyNode = document.getElementById("document-detail-body");
+	const sourceNode = document.getElementById("document-detail-source");
+	const message = document.getElementById("document-detail-message");
+	const requestId = ++documentDetailRequestId;
+	documentReturnFocus = document.activeElement;
+	titleNode.textContent = title;
+	sourceNode.textContent = source;
+	bodyNode.textContent = "";
+	setMessage(message, "Loading document…");
+	panel.hidden = false;
+	try {
+		const result = await request();
+		if (requestId !== documentDetailRequestId || !currentUser) return;
+		titleNode.textContent = result.title;
+		sourceNode.textContent = result.source;
+		bodyNode.textContent = result.body;
+		setMessage(message, "");
+		titleNode.focus();
+	} catch (error) {
+		if (requestId !== documentDetailRequestId) return;
+		if (source === "Your Google Drive") displayGoogleError(error, message);
+		else displayApiError(error, message);
+	}
+}
+
+function openP3Document(documentId) {
+	return openDocumentDetail("Loading document…", "P3 library", () => api(`/documents/${encodeURIComponent(documentId)}`));
+}
+
+function openDriveDocument(fileId) {
+	return openDocumentDetail("Loading Google Doc…", "Your Google Drive", () => api(`/google/drive/files/${encodeURIComponent(fileId)}`));
+}
+
+async function loadPickerScript() {
+	if (window.google?.picker && window.gapi?.load) return;
+	if (!pickerScriptPromise) {
+		pickerScriptPromise = new Promise((resolve, reject) => {
+			const script = document.createElement("script");
+			script.src = "https://apis.google.com/js/api.js";
+			script.async = true;
+			script.onload = () => resolve();
+			script.onerror = () => reject(new Error("Google Picker could not be loaded."));
+			document.head.append(script);
+		});
+	}
+	await pickerScriptPromise;
+	await new Promise((resolve, reject) => {
+		window.gapi.load("picker", { callback: resolve, onerror: reject, timeout: 10000, ontimeout: reject });
+	});
+}
+
+async function savePickedFile(fileId) {
+	try {
+		await api("/google/drive/files", { method: "POST", body: JSON.stringify({ file_id: fileId }) });
+		setMessage(document.getElementById("documents-message"), "Google Doc added to your P3 workspace.");
+		await loadDocuments();
+	} catch (error) {
+		displayGoogleError(error, document.getElementById("documents-message"));
+	}
+}
+
+pickerButton.addEventListener("click", async () => {
+	if (!googleConnection?.connected || googleConnection?.needs_reconnect || !googleConnection?.picker_configured) return;
+	pickerButton.disabled = true;
+	try {
+		const status = await api("/google/status");
+		const tokenResult = await api("/google/picker-token", { method: "POST" });
+		pickerTokenInMemory = tokenResult.access_token;
+		await loadPickerScript();
+		const tokenForPicker = pickerTokenInMemory;
+		const picker = new window.google.picker.PickerBuilder()
+			.setAppId(status.project_number)
+			.setDeveloperKey(status.picker_api_key)
+			.setOAuthToken(tokenForPicker)
+			.addView(new window.google.picker.DocsView(window.google.picker.ViewId.DOCS).setMimeTypes("application/vnd.google-apps.document"))
+			.setCallback((data) => {
+				pickerTokenInMemory = null;
+				if (data.action === window.google.picker.Action.PICKED) {
+					const selected = data.docs?.[0];
+					if (selected?.id) void savePickedFile(selected.id);
+				}
+			})
+			.build();
+		pickerTokenInMemory = null;
+		picker.setVisible(true);
+	} catch (error) {
+		pickerTokenInMemory = null;
+		displayGoogleError(error, document.getElementById("documents-message"));
+	} finally {
+		pickerButton.disabled = !googleConnection?.connected || googleConnection?.needs_reconnect || !googleConnection?.picker_configured;
+	}
+});
 
 async function routeToCurrentPage(shouldFocus = true) {
 	if (!currentUser) return;
@@ -318,22 +712,31 @@ async function routeToCurrentPage(shouldFocus = true) {
 		replaceRoute(page);
 	}
 	if (page !== "assistant") document.getElementById("assistant-prompt").value = "";
-
-	for (const section of document.querySelectorAll("[data-page]")) {
-		section.hidden = section.dataset.page !== page;
-	}
+	for (const section of document.querySelectorAll("[data-page]")) section.hidden = section.dataset.page !== page;
 	for (const link of document.querySelectorAll("[data-page-link]")) {
-		const isCurrent = link.dataset.pageLink === page;
-		link.classList.toggle("is-active", isCurrent);
-		if (isCurrent) link.setAttribute("aria-current", "page");
+		const active = link.dataset.pageLink === page;
+		link.classList.toggle("is-active", active);
+		if (active) link.setAttribute("aria-current", "page");
 		else link.removeAttribute("aria-current");
 	}
-
 	const title = document.querySelector(`[data-page="${page}"] h1`);
 	document.title = `${title.textContent} · Company X Secure Support`;
 	if (shouldFocus) title.focus();
 	if (page === "tickets") await loadTickets();
-	if (page === "calendar") renderCalendar();
+	if (page === "calendar") {
+		renderCalendar();
+		const connection = await loadGoogleStatus();
+		if (connection?.connected) await loadCalendarEvents();
+		else {
+			calendarEvents = [];
+			calendarLoading = false;
+			renderCalendar();
+		}
+	}
+	if (page === "documents") {
+		await loadGoogleStatus();
+		await loadDocuments();
+	}
 }
 
 async function initialize() {
@@ -341,13 +744,20 @@ async function initialize() {
 		await loadCsrfToken();
 		const result = await api("/auth/me");
 		csrfToken = result.csrf_token;
+		const oauthResult = new URLSearchParams(window.location.search).get("google");
+		if (["connected", "cancelled", "error"].includes(oauthResult)) {
+			const messages = {
+				connected: "Google account connected.",
+				cancelled: "Google authorization was canceled. No Google account was connected.",
+				error: "Google could not connect. Check the setup guide and try again.",
+			};
+			setMessage(appMessage, messages[oauthResult], oauthResult === "error");
+			window.history.replaceState(null, "", `${window.location.pathname}#calendar`);
+		}
 		showAuthenticated(result.user);
 	} catch (error) {
-		if (error instanceof ApiError && error.statusCode === 401) {
-			showLogin();
-		} else {
-			showLogin("The local service is unavailable. Start the API and database, then try again.");
-		}
+		if (error instanceof ApiError && error.statusCode === 401) showLogin();
+		else showLogin("The local service is unavailable. Start the API and database, then try again.");
 	}
 }
 
@@ -374,9 +784,7 @@ demoAccountCards.forEach((card) => {
 	card.addEventListener("click", () => {
 		loginIdentity.value = card.dataset.demoIdentity || "";
 		loginPassword.value = "";
-		demoAccountCards.forEach((accountCard) => {
-			accountCard.setAttribute("aria-pressed", String(accountCard === card));
-		});
+		demoAccountCards.forEach((accountCard) => accountCard.setAttribute("aria-pressed", String(accountCard === card)));
 		setMessage(loginMessage, "");
 		loginPassword.focus();
 	});
@@ -411,10 +819,22 @@ commentForm.addEventListener("submit", async (event) => {
 document.getElementById("previous-month").addEventListener("click", () => {
 	visibleMonth = new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() - 1, 1);
 	renderCalendar();
+	if (googleConnection?.connected) void loadCalendarEvents();
 });
 document.getElementById("next-month").addEventListener("click", () => {
 	visibleMonth = new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() + 1, 1);
 	renderCalendar();
+	if (googleConnection?.connected) void loadCalendarEvents();
+});
+
+document.getElementById("document-search-form").addEventListener("submit", (event) => {
+	event.preventDefault();
+	void loadDocuments();
+});
+document.getElementById("close-document-detail").addEventListener("click", () => {
+	documentDetailRequestId += 1;
+	document.getElementById("document-detail-panel").hidden = true;
+	if (documentReturnFocus instanceof HTMLElement) documentReturnFocus.focus();
 });
 
 window.addEventListener("hashchange", () => {
