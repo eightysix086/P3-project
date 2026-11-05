@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "accounts": [
+    {
+      "identity_subject": "administrator.demo",
+      "display_name": "Bob",
+      "role": "administrator",
+      "password": "e0oYB9ppB1EF6I9pRY_oWBZaHNqmj8Np"
+    },
+    {
+      "identity_subject": "employee.demo",
+      "display_name": "John",
+      "role": "employee",
+      "password": "zGgZczGq7nyvgt7RTkT5mSv4ckt1tteD"
+    },
+    {
+      "identity_subject": "support.demo",
+      "display_name": "Michael",
+      "role": "support",
+      "password": "rdb0A-IMWaq7xZt8MWJkI9Xjf02IMvuV"
+    }
+  ]
+}

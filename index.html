@@ -20,25 +20,28 @@
 			</div>
 			<p class="eyebrow">Local synthetic environment</p>
 			<h1 id="login-title">Sign in to your demo workspace</h1>
-			<p class="intro-copy">Select a demo account to fill its name, then sign in with the password from your local credentials file.</p>
+			<p class="intro-copy">Select your group-member demo account, then sign in with the shared public demo password documented for local development.</p>
 			<div class="demo-account-grid" role="group" aria-label="Synthetic demo accounts">
 				<button class="demo-account-card" type="button" data-demo-identity="administrator.demo" aria-pressed="false">
-					<span class="demo-account-top"><span class="demo-account-mark demo-mark-admin" aria-hidden="true">C</span><span class="role-chip">Administrator</span></span>
-					<strong class="demo-account-name">CEO Demo</strong>
+					<span class="demo-account-top"><span class="demo-account-mark demo-mark-admin" aria-hidden="true">B</span><span class="role-chip">Administrator</span></span>
+					<strong class="demo-account-name">Bob</strong>
+					<span class="demo-account-subtitle">CEO Demo</span>
 					<span class="demo-account-description">View all tickets and demo documents, and manage synthetic demo accounts.</span>
 					<span class="demo-account-identity">administrator.demo</span>
 				</button>
-				<button class="demo-account-card" type="button" data-demo-identity="support.demo" aria-pressed="false">
-					<span class="demo-account-top"><span class="demo-account-mark demo-mark-support" aria-hidden="true">S</span><span class="role-chip">Support</span></span>
-					<strong class="demo-account-name">Support Demo</strong>
-					<span class="demo-account-description">View and comment only on tickets assigned or designated to Support.</span>
-					<span class="demo-account-identity">support.demo</span>
-				</button>
 				<button class="demo-account-card" type="button" data-demo-identity="employee.demo" aria-pressed="false">
-					<span class="demo-account-top"><span class="demo-account-mark demo-mark-employee" aria-hidden="true">E</span><span class="role-chip">Employee</span></span>
-					<strong class="demo-account-name">Employee Demo</strong>
+					<span class="demo-account-top"><span class="demo-account-mark demo-mark-employee" aria-hidden="true">J</span><span class="role-chip">Employee</span></span>
+					<strong class="demo-account-name">John</strong>
+					<span class="demo-account-subtitle">Employee Demo</span>
 					<span class="demo-account-description">Create tickets and view or comment only on tickets you own.</span>
 					<span class="demo-account-identity">employee.demo</span>
+				</button>
+				<button class="demo-account-card" type="button" data-demo-identity="support.demo" aria-pressed="false">
+					<span class="demo-account-top"><span class="demo-account-mark demo-mark-support" aria-hidden="true">M</span><span class="role-chip">Support</span></span>
+					<strong class="demo-account-name">Michael</strong>
+					<span class="demo-account-subtitle">Support Demo</span>
+					<span class="demo-account-description">View and comment only on tickets assigned or designated to Support.</span>
+					<span class="demo-account-identity">support.demo</span>
 				</button>
 			</div>
 			<p class="demo-scope-note"><strong>Sign-in security:</strong> selecting a card fills the account name only. Every account still requires its local password; roles come from the database.</p>
@@ -77,11 +80,14 @@
 					<svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3.5h8l4 4v13H6zM14 3.5v5h4M9 13h6M9 16.5h6"/></svg>
 					<span>Documents</span>
 				</a>
+				<a class="nav-link" href="#requests" data-page-link="requests" data-permission-link="access_request.create" hidden><span>Access requests</span></a>
+				<a class="nav-link" href="#approvals" data-page-link="approvals" data-permission-link="action_approval.review" hidden><span>Approvals</span></a>
+				<a class="nav-link" href="#audit" data-page-link="audit" data-permission-link="audit.read" hidden><span>Security audit</span></a>
 			</nav>
 
 			<div class="sidebar-footer">
 				<span class="connection-indicator" aria-hidden="true"></span>
-				<div><strong>Assistant offline</strong><span>Not connected yet</span></div>
+				<div><strong id="assistant-connection-state">Assistant offline</strong><span>Prompts are not sent.</span></div>
 			</div>
 		</aside>
 
@@ -110,14 +116,15 @@
 						<p class="eyebrow">Company X · AI assistant</p>
 						<h1 id="assistant-title" tabindex="-1">How can I help?</h1>
 						<p class="assistant-intro">Ask about your work, tickets, and company resources.</p>
-						<div class="prompt-composer" role="group" aria-label="Assistant prompt">
+						<div class="assistant-transcript" id="assistant-transcript" aria-live="polite" aria-relevant="additions text"></div>
+						<form class="prompt-composer" id="assistant-form" aria-label="Assistant prompt">
 							<label class="sr-only" for="assistant-prompt">Write a message to the assistant</label>
-							<textarea id="assistant-prompt" rows="1" maxlength="2000" autocomplete="off" placeholder="Message Company X AI…" aria-describedby="assistant-connection-note"></textarea>
-							<button class="send-button" id="assistant-send" type="button" disabled aria-label="Send message">
+							<textarea id="assistant-prompt" rows="1" maxlength="2000" autocomplete="off" placeholder="Message Company X AI…" aria-describedby="assistant-connection-note" required></textarea>
+							<button class="send-button" id="assistant-send" type="submit" disabled aria-label="Send message">
 								<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>
 							</button>
-						</div>
-						<p class="connection-note" id="assistant-connection-note"><span class="connection-note-dot" aria-hidden="true"></span>Assistant is not connected yet. Prompts are not sent or saved.</p>
+						</form>
+						<p class="connection-note" id="assistant-connection-note"><span class="connection-note-dot" aria-hidden="true"></span>Checking assistant availability…</p>
 					</div>
 				</section>
 
@@ -214,6 +221,22 @@
 						<pre class="document-body" id="document-detail-body"></pre>
 					</article>
 					</section>
+				</section>
+
+				<section class="page secondary-page" data-page="requests" aria-labelledby="requests-title" hidden>
+					<div class="page-heading"><p class="eyebrow">Workspace</p><h1 id="requests-title" tabindex="-1">Access requests</h1><p class="page-description">Requests are reviewed by an authorized person. Submitting one does not grant document access.</p></div>
+					<section class="surface integration-card"><form id="access-request-form" class="comment-form"><label for="access-request-document">Synthetic document ID</label><input id="access-request-document" required maxlength="36" minlength="36" autocomplete="off"><label for="access-request-justification">Business justification</label><textarea id="access-request-justification" required minlength="10" maxlength="1000" rows="3"></textarea><button class="secondary-button" type="submit">Submit request</button></form></section>
+					<p class="view-message" id="access-request-message" role="status" aria-live="polite"></p><section class="surface"><h2>Your recent requests</h2><ul id="own-access-requests" class="document-list"></ul></section>
+				</section>
+
+				<section class="page secondary-page" data-page="approvals" aria-labelledby="approvals-title" hidden>
+					<div class="page-heading"><p class="eyebrow">Restricted review</p><h1 id="approvals-title" tabindex="-1">Human approvals</h1><p class="page-description">Review the exact requester, synthetic document, justification, and fixed eight-hour access duration.</p></div>
+					<p class="view-message" id="approvals-message" role="status" aria-live="polite"></p><section class="surface"><ul id="approval-queue" class="document-list"></ul></section>
+				</section>
+
+				<section class="page secondary-page" data-page="audit" aria-labelledby="audit-title" hidden>
+					<div class="page-heading"><p class="eyebrow">Restricted review</p><h1 id="audit-title" tabindex="-1">Security audit</h1><p class="page-description">Search minimized events using the correlation ID returned by an API request.</p></div>
+					<form id="audit-search-form" class="document-search"><label for="audit-correlation">Correlation ID (optional)</label><div><input id="audit-correlation" maxlength="36" autocomplete="off"><button class="secondary-button" type="submit">Load events</button></div></form><p class="view-message" id="audit-message" role="status" aria-live="polite"></p><section class="surface"><ul id="audit-events" class="document-list"></ul></section>
 				</section>
 			</main>
 		</div>

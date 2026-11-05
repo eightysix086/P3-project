@@ -1,18 +1,21 @@
-# Authentication, Permissions, and Ticket API
+﻿# Authentication, Permissions, and Ticket API
 
 This document describes the local synthetic-account demo. Permissions are
 resolved by the backend from database role and permission assignments on each
-authenticated request. There is no AI, public registration, or sensitive-action
-approval workflow.
+authenticated request. The optional stateless assistant, restricted document
+access approval, and minimized audit review are described here alongside the
+existing authentication and ticket boundaries. There is no public registration.
 
 ## Authentication and role resolution
 
-- The developer-only **P3: Prepare demo accounts** Run/Debug profile prepares
-  three featured synthetic users. It is not an HTTP endpoint and does not add public
+- The developer-only `app.seed_demo_accounts` command prepares three featured
+  synthetic users. It is not an HTTP endpoint and does not add public
   registration.
 - Passwords use `pwdlib`'s recommended Argon2 hashing. The database stores
-  only encoded hashes. Seeded passwords live in the ignored, owner-only
-  `p3-demo-credentials.local.json` file.
+  only encoded hashes. The three synthetic demo passwords are intentionally
+  public in [demo-accounts.md](demo-accounts.md); they are not production
+  credentials. Seeding inserts missing accounts and refuses to overwrite a
+  mismatched existing password or role.
 - The app uses a signed HttpOnly `p3_session` cookie, SameSite=Lax, with an
   eight-hour lifetime. Roles and permission grants are reloaded from PostgreSQL
   for each request; the browser and cookie do not supply authoritative roles.
@@ -30,11 +33,11 @@ approval workflow.
 | `employee` | Create tickets; read and comment on owned tickets; access employee-shared documents. | Cannot read/comment on another owner's ticket or manage accounts. |
 | `support` | Read and comment only on tickets assigned to the authenticated Support user or explicitly designated to that user; access Support-shared documents. | Cannot create tickets, manage accounts/roles, access unassigned tickets, or change status. |
 | `administrator` | Read all tickets; access all ten role-scoped documents; list/create synthetic demo accounts; assign roles and activate/deactivate other synthetic accounts. | Ticket comments are not enabled for administrators; cannot change its own role or active status. |
-| `human_approver` | No general ticket or account permissions. | Sensitive-action review is not implemented; no approval action is simulated. |
+| `human_approver` | Review pending temporary document-access requests; read minimized security audit events. | No general ticket or account permissions; cannot approve own request; cannot execute a request on another user's behalf. |
 
-The `human_approver` role remains in the database role catalog, but it has no
-featured demo account while sensitive-action review is unimplemented. A
-previously created `approver.demo` user is preserved and is not shown as a
+The `human_approver` role remains in the database role catalog but has no
+featured sign-in card. An Administrator may assign it to a synthetic account.
+A previously created `approver.demo` user is preserved and is not shown as a
 sign-in card.
 
 The initial role grants are seeded into `permissions` and `role_permissions` by
@@ -49,7 +52,10 @@ admin-managed identities must match the synthetic `.demo` naming rule, and the
 backend sets their `example.test` email and synthetic flag itself. The admin
 API does not delete accounts; deactivation preserves the user and ticket
 records. Role and active-state changes are recorded in
-`demo_account_audit_events`. The demo does not include an audit viewer.
+`demo_account_audit_events`. Security events are available through the
+permission-gated `/admin/audit/events` endpoint and frontend audit view; account
+administration history remains in its existing table and is not merged into
+that endpoint.
 
 ## Ticket enforcement
 
@@ -132,3 +138,4 @@ parameterized and restricted to local hosts and the `p3_dev` or `p3_test`
 database names. The project still has no password recovery, account deletion,
 audit viewer, agent, RAG, or implemented human approval flow. See
 [Google Calendar and Drive setup](google-integrations.md) for OAuth configuration.
+

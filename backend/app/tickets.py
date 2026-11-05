@@ -231,7 +231,7 @@ def add_comment(
 
 @router.patch("/{ticket_id}/status")
 def change_status(
-    _ticket_id: UUID,
+    ticket_id: UUID,
     _payload: StatusChange,
     request: Request,
     _user: CurrentUser,

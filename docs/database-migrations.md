@@ -1,4 +1,4 @@
-# Database Migrations
+﻿# Database Migrations
 
 Alembic manages application schema changes. The API and its health checks do
 not create or modify tables at startup. Migration connections are restricted to
@@ -66,6 +66,46 @@ assignees; unassigned tickets are not automatically exposed to Support. The
 downgrade refuses to remove connected Google accounts or explicit ticket
 grants.
 
+## Revision `20261104_0004`
+
+This revision adds `security_audit_events` for minimized retrieval events,
+with actor/resource references, correlation IDs, fixed operation/outcome and
+reason constraints, and investigation indexes. It is applied to the isolated
+`p3_test` database. It has not been applied to `p3_dev` as part of Phase 3.
+Its downgrade refuses to drop audit history while any events remain.
+
+## Revision `20261104_0005`
+
+This revision extends the existing audit operation and reason constraints for
+assistant request and tool events. It adds no database tables or conversation
+storage. It was applied through `tests/migrate-test-db.ps1` to `p3_test` only.
+Its downgrade refuses to remove the assistant event categories while those
+events are present.
+
+## Revision `20261104_0006`
+
+This additive revision supports the approved, narrowly scoped FR-07/FR-08/FR-09
+workflow. It seeds `access_request.create`, `action_approval.review`, and
+`audit.read` permissions; creates `access_requests`, `action_approvals`, and
+`action_executions`; and adds expiring per-user document grants in
+`document_user_grants`. Request parameters are constrained to the single
+`grant_temporary_document_access` action and an eight-hour grant. The request's
+document UUID intentionally has no foreign key, so submitting a guessed UUID
+does not reveal document existence. A reviewer and executor recheck the target
+before any grant is created. Approval is bound to the canonical action digest
+and expires after ten minutes. Request records expire after 24 hours. Unique
+constraints prevent duplicate open requests and repeated execution.
+
+The revision extends audit operation, target, and reason constraints for
+approval, authentication, audit review, and the assistant request proposal
+tool. It contains no audit read/write payloads, credentials, prompts, or
+retrieved contents. Application routes do not provide audit modification or
+deletion operations; this is application-level append-only behavior and does
+not protect against a database owner or compromised database credentials.
+Retention and external tamper evidence remain unresolved. Revision 0006 was
+applied by `tests/migrate-test-db.ps1` to `p3_test` only during this work;
+`p3_dev` and production were not accessed.
+
 The chosen Starlette signed-cookie session approach does not require a session
 table. Password hashes live with user records because this milestone uses
 local synthetic passwords rather than an external identity provider. No
@@ -85,20 +125,22 @@ and connect only to a loopback host and the `p3_dev` or `p3_test` database.
    existing database has a different owner.
 2. Select **P3: Inspect local database**. It prints the public
    table list and recorded Alembic revision without changing the database.
-3. Select **P3: Apply database migration** to upgrade through the latest
-   revision. An empty database receives all three revisions. A database at
-   `20261023_0001` or `20261023_0002` receives only the missing additive
-   revisions. If application tables exist without an Alembic revision, stop
-   and review the database before applying anything.
+3. Select **P3: Apply database migration** only when a development migration
+   is separately approved. It upgrades the configured local database through
+   the latest revision. An empty database receives all current revisions; an
+   older database receives only missing additive revisions. The Phase 3 work
+   did not connect to or migrate `p3_dev`. If application tables exist without
+   an Alembic revision, stop and review the database before applying anything.
 
 Do not reset or drop an existing database to apply the additive revision.
 
 ## Local-only synthetic users
 
-After the migration is applied, select **P3: Prepare demo accounts** in Run
-and Debug. The action prepares exactly three featured synthetic demo users
-and stores password hashes in the database. New random passwords are written
-to the ignored, owner-only `p3-demo-credentials.local.json` file. Existing
-passwords are preserved; if a featured account exists without its local
-credential, setup refuses to reset it. A prior `approver.demo` user and its
-credential are preserved but not recreated or featured.
+After the migration is applied, run the seed command in the [Local Demo
+Guide](demo-guide.md). It reads the tracked public synthetic account manifest
+and inserts missing users with Argon2 password hashes. It never changes
+existing passwords, roles, or active states. If an existing account differs
+from the approved definition, the command refuses before changing any
+account. A prior `approver.demo` user is preserved but not recreated or
+featured.
+

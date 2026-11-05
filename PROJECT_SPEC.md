@@ -12,10 +12,11 @@
 # Describe the purpose of the system and the security problem we are investigating.
 
 We are developing a secure enterprise support demo for a fictional company.
-The long-term project may add AI, authorized retrieval, and controlled tools.
 The current local demo provides authenticated tickets, role-authorized
-synthetic documents, and optional read-only Google Calendar/Drive connections.
-It does not implement or call an AI model.
+synthetic documents, optional read-only Google Calendar/Drive connections, and
+an optional stateless assistant using authorized PostgreSQL text retrieval.
+Live provider calls remain disabled by default. A narrow human-reviewed
+temporary document access action and minimized audit review are implemented.
 
 Security must be enforced independently of the LLM.
 
@@ -63,7 +64,8 @@ Security must be enforced independently of the LLM.
 ### Employee
 # Normal authenticated company user.
 # Can create tickets and view/comment only on tickets they own.
-# AI interaction is not implemented in the current local demo.
+# A stateless read-only assistant is implemented; live model calls are disabled
+# by default and must remain off until provider access/privacy/cost are approved.
 # Can access only authorized company information.
 
 ### Support
@@ -108,11 +110,14 @@ Security must be enforced independently of the LLM.
 # OAuth refresh tokens remain encrypted in the backend.
 
 ### Agent
-# AI agent processing is not implemented in the current local demo.
+# A constrained read-only assistant is implemented as an optional phase.
+# It is disabled by default and uses only authenticated authorized retrieval.
+# No persistent conversation memory or write tools are enabled.
 
 ### RAG
-# Agent can retrieve relevant company documents.
-# Retrieval must respect user permissions.
+# The assistant can retrieve authorized tickets and synthetic documents using
+# PostgreSQL text search. Embeddings and vector search are not in the current
+# implementation and require a demonstrated need and approval.
 
 ### Controlled Tools
 # Any future agent only receives explicitly defined capabilities.
@@ -265,10 +270,12 @@ Possible tools:
 # PostgreSQL
 
 ### Vector Search
-# pgvector
+# PostgreSQL text retrieval is the implemented baseline. pgvector remains a
+# proposed future option and is not installed or required by the MVP.
 
 ### AI
-# AI (future scope only; not part of the current local demo)
+# Optional OpenAI Responses API adapter with bounded retrieval tools. No
+# persistent memory, unrestricted agent, or live call by default.
 
 ### Deployment / Development
 # Docker Compose
@@ -294,7 +301,8 @@ Possible tools:
 # approvals
 # audit_logs
 
-# pgvector will later be used for document embeddings.
+# Current document retrieval uses role-filtered PostgreSQL text search. No
+# embeddings, pgvector extension, or vector store is in the implemented schema.
 
 ---
 
@@ -487,6 +495,18 @@ User
 # tokens remain encrypted on the backend; Picker gets only a transient access
 # token when the user opens Picker.
 
+### Decision 009
+# The optional assistant uses the OpenAI Responses API through the official
+# Python SDK and defaults to gpt-6.1-sol. Live provider calls require
+# ASSISTANT_LIVE_ENABLED=true and a server-side OPENAI_API_KEY; they remain
+# disabled by default. Four allow-listed retrieval tools use the authenticated
+# user's existing permissions. A conditional request tool can only propose a
+# pending temporary document-access request after explicit user intent. It
+# cannot grant access. No prompts, responses, or conversations are persisted
+# by P3. Requests use store=false, which does not disable provider
+# abuse-monitoring retention. Account access and live quality remain unverified.
+# Retrieval is PostgreSQL text search; vectors/pgvector are not used.
+
 ---
 
 ## 20. Current Status
@@ -494,13 +514,16 @@ User
 # Update the next section or doc in drive as the project progresses.
 
 Current phase:
-Local demo implementation
+Core synthetic P3 implementation and controlled live-evaluation preparation
 
 Currently working on:
-Local role-scoped ticket and document access, optional read-only Google
-connections, and the VS Code demonstration workflow.
+Role-scoped ticket/document access; authenticated text retrieval; a stateless,
+read-only assistant with a conditional proposal tool; human review for one
+temporary document-access action; minimized audit review; and isolated tests.
 
 Next:
-Keep the local PostgreSQL migration and the three featured synthetic accounts
-in sync with the VS Code demonstration workflow. AI remains out of this local
-demo milestone.
+Complete the current security and requirements review. A live provider
+evaluation is blocked until an account owner verifies model access, retention,
+quota, and project spending controls and explicitly authorizes a synthetic
+single-request run. Ticket status changes, arbitrary write tools, persistent
+assistant memory, and vector search remain out of scope.

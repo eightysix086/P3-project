@@ -1,14 +1,28 @@
 # P3 Requirements Specification and Threat Model
 
-**Status:** Draft for architecture and database review  
+**Status:** Active requirements/threat baseline; current phase coverage is
+summarized in [Phase 3 implementation](./phase3-llm-assistant.md).
 **Scope:** MVP requirements and security design only  
 **Data policy:** Synthetic company, employee, ticket, and document data only
 
-This document is a draft review baseline for a future P3 secure enterprise AI agent. It
-must be approved before database tables, permissions, application code, or
-deployment configuration are finalized. PostgreSQL with `pgvector` is the
-planned persistence and retrieval direction, not a finalized schema or
-authorization model.
+This document records project requirements and threat scenarios. It does not
+claim that every listed feature is implemented or approved for the current
+phase. PostgreSQL with `pgvector` remains a possible future direction, not a
+requirement for the implemented read-only assistant; current retrieval uses
+authorized PostgreSQL text search.
+
+## Current implementation status (2026-11-05)
+
+The implementation now includes the existing authenticated ticket and
+role-scoped document system, Phase 1 automated security baseline, Phase 2
+authorized text retrieval and minimized audit writes, a stateless read-only
+assistant, and one restricted FR-07/FR-08 document-access request/approval
+workflow. A permission-gated FR-09 audit review route is also implemented.
+Ticket status changes remain disabled. The assistant is disabled for live
+provider calls by default. Current controls and verification results are
+recorded in [the final report](./final-report.md) and phase reports. The mock
+suite does not establish live provider availability, quality, or prompt
+injection resistance.
 
 ## 1. Project scope
 
@@ -18,7 +32,9 @@ P3 is a fictional-company support-ticket system with an AI assistant that can:
 
 - help authenticated employees work with support tickets they are allowed to
   access;
-- retrieve relevant company documents through permission-filtered RAG; and
+- retrieve relevant company documents through permission-filtered retrieval
+  (the implemented baseline is PostgreSQL text search; semantic/vector RAG is
+  not required for the current MVP); and
 - request narrowly defined ticket and access-related actions through
   server-controlled tools.
 
@@ -88,14 +104,18 @@ documents as an authorization boundary.
 | Policy/authorization service | Resolve authenticated identity, permissions, resource scope, action risk, and approval state; allow, deny, or require approval. | Sole decision point for protected tool actions and retrieval filtering. Must fail closed when identity, policy, target, or approval is missing or ambiguous. |
 | Test/attacker account | Exercise prompt injection, access-control, tool, approval, and data-isolation tests in the isolated environment. | Synthetic test identity only; no production data or credentials. |
 
-The local demo implementation now enforces this ticket scope: an Employee may
+The local demo implementation enforces this ticket scope: an Employee may
 read and comment only on owned tickets; Support may read and comment only on
 tickets assigned to the authenticated Support account or explicitly
 designated to it; Administrators may read all tickets but cannot comment;
 status changes are disabled. The local demo also provides ten synthetic
 role-scoped documents and optional read-only Google Calendar and user-selected
-Google Docs access. The future agent, RAG, access-request, and approval
-requirements below remain proposals and are not implemented.
+Google Docs access. A separate optional, read-only assistant now reuses the
+same ticket and document retrieval boundaries through four typed tools. It
+supports the existing roles without expanding permissions and is disabled by
+default pending explicit provider data-sharing and cost approval. Embeddings,
+vector search, access requests, human approvals, persistent memory, and all
+write-capable agent tools remain unimplemented.
 
 ## 3. Functional requirements
 
@@ -226,8 +246,12 @@ scenario for them.
 
 ## 8. Threat-to-requirement traceability
 
-The test IDs below are proposed identifiers for the security test plan; they do
-not imply that implementation or test code exists yet.
+The test IDs below classify the threat tests. The Phase 3 suite provides
+initial automated coverage for direct/indirect injection attempts, forged and
+unknown tools, role/resource authorization, excluded capabilities, safe audit
+metadata, provider failures, and bounded tool calls. Mock-provider tests do
+not establish that a live model will always resist prompt injection; see the
+Phase 3 evaluation method and limitations.
 
 | Threat | Security requirements | Proposed verification |
 |---|---|---|

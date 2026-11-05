@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 from pwdlib import PasswordHash
 
 from app.database import database_session
+from app.audit import append_retrieval_event
 from app.policy import ALLOWED_ROLE_KEYS
 
 
@@ -130,6 +131,19 @@ def login(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Account role is unavailable.",
             )
+        correlation_id = getattr(request.state, "correlation_id", None)
+        if not isinstance(correlation_id, UUID):
+            raise HTTPException(status_code=503, detail="Authentication is temporarily unavailable.")
+        append_retrieval_event(
+            connection,
+            correlation_id=correlation_id,
+            actor_user_id=row["user_id"],
+            operation_key="authentication.login",
+            outcome="success",
+            result_count=1,
+            target_type="user",
+            target_id=row["user_id"],
+        )
 
     # Replace the anonymous CSRF state on login; roles are always reloaded from
     # PostgreSQL and are never stored in the signed browser cookie.
@@ -181,9 +195,23 @@ def current_user(user: CurrentUser, request: Request) -> dict[str, Any]:
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
 def logout(
     request: Request,
-    _user: CurrentUser,
+    user: CurrentUser,
     x_csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
 ) -> Response:
     require_csrf(request, x_csrf_token)
+    correlation_id = getattr(request.state, "correlation_id", None)
+    if not isinstance(correlation_id, UUID):
+        raise HTTPException(status_code=503, detail="Authentication is temporarily unavailable.")
+    with database_session() as connection:
+        append_retrieval_event(
+            connection,
+            correlation_id=correlation_id,
+            actor_user_id=user["user_id_value"],
+            operation_key="authentication.logout",
+            outcome="success",
+            result_count=1,
+            target_type="user",
+            target_id=user["user_id_value"],
+        )
     request.session.clear()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

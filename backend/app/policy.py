@@ -20,6 +20,9 @@ DEMO_ACCOUNTS_READ = "demo_accounts.read"
 DEMO_ACCOUNTS_CREATE = "demo_accounts.create"
 DEMO_ACCOUNTS_ASSIGN_ROLE = "demo_accounts.assign_role"
 DEMO_ACCOUNTS_SET_ACTIVE = "demo_accounts.set_active"
+ACCESS_REQUEST_CREATE = "access_request.create"
+ACTION_APPROVAL_REVIEW = "action_approval.review"
+AUDIT_READ = "audit.read"
 
 
 def has_permission(user: dict[str, Any], permission: str) -> bool:

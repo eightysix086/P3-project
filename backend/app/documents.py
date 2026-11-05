@@ -16,12 +16,20 @@ router = APIRouter(prefix="/documents", tags=["documents"])
 
 
 _ACCESS_CLAUSE = """
+(
 EXISTS (
     SELECT 1
     FROM document_role_grants AS drg
     JOIN user_roles AS ur ON ur.role_id = drg.role_id
     JOIN roles AS r ON r.role_id = ur.role_id AND r.is_active
     WHERE drg.document_id = d.document_id AND ur.user_id = %s
+)
+OR EXISTS (
+    SELECT 1 FROM document_user_grants AS dug
+    WHERE dug.document_id = d.document_id
+      AND dug.user_id = %s
+      AND dug.expires_at > now()
+)
 )
 """
 
@@ -33,7 +41,7 @@ def _visible_document(connection: Any, document_id: UUID, user_id: UUID) -> dict
         FROM documents AS d
         WHERE d.document_id = %s AND {_ACCESS_CLAUSE}
         """,
-        (document_id, user_id),
+        (document_id, user_id, user_id),
     ).fetchone()
 
 
@@ -44,7 +52,7 @@ def list_documents(
 ) -> dict[str, list[dict[str, Any]]]:
     require_permission(user, DOCUMENT_READ_ROLE)
     conditions = [_ACCESS_CLAUSE]
-    parameters: list[Any] = [user["user_id_value"]]
+    parameters: list[Any] = [user["user_id_value"], user["user_id_value"]]
     if q and q.strip():
         escaped = q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         conditions.append("(d.title ILIKE %s ESCAPE E'\\\\' OR d.body ILIKE %s ESCAPE E'\\\\')")

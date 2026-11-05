@@ -1,4 +1,4 @@
-# P3 Local Development Foundation
+﻿# P3 Local Development Foundation
 
 The VS Code Run and Debug profiles start the FastAPI application, inspect and
 migrate the local database, and prepare the synthetic demo accounts. The app
@@ -15,7 +15,7 @@ not substitute SQLite. The current schema does not require installing
 preserving the required database technology.
 
 The VS Code profiles load the existing ignored `.env`, set the database host
-to IPv6 loopback `::1`, and use port `5433` to avoid the common port 5432. The
+to IPv4 loopback `127.0.0.1`, and use port `5433` to avoid the common port 5432. The
 **P3: Prepare local PostgreSQL** profile creates the configured least-privilege
 application role and `p3_dev` database only when they are absent. Existing
 roles and databases are preserved. The app launcher uses a valid configured
@@ -38,10 +38,10 @@ in `backend/requirements.txt`.
 4. If the expected local database is empty, choose **P3: Apply database
    migration**. Review any existing tables before applying an initial
    migration to an existing database.
-5. Choose **P3: Prepare demo accounts**. It prepares the three featured
-   synthetic role identities and a Git-ignored password file. Existing
-   `approver.demo` data is left intact but is not featured. See [Local Demo
-   Guide](demo-guide.md).
+5. Run the documented seed command in the [Local Demo Guide](demo-guide.md).
+   It uses the tracked public synthetic credentials and only inserts missing
+   accounts. Existing passwords are never overwritten. Existing
+   `approver.demo` data is left intact but is not featured.
 6. Choose **P3: Run application**. VS Code opens the FastAPI page at
    `http://127.0.0.1:8000/`; Live Server is not the application entry point.
 
@@ -78,3 +78,4 @@ comments, and account details. Sign-in cards fill only an account name; the
 user still completes password login. Seeded synthetic passwords remain outside
 source control. A newly created account's generated password is returned once
 to the authenticated administrator and is never stored in frontend source.
+

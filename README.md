@@ -3,50 +3,65 @@
 P3 is a fictional-company support demo using synthetic users, tickets, and
 documents. It has local password login, server-side role permissions,
 role-scoped document access, an optional read-only Google Calendar/Drive
-connection, and synthetic demo-account management. It does not implement AI,
-public registration, calendar/file writes, or sensitive-action approvals.
+connection, synthetic demo-account management, and an optional read-only
+OpenAI assistant. Assistant provider calls are disabled by default and require
+an explicit server-side opt-in; public registration, calendar/file writes,
+and ticket status changes are not enabled. A narrow human-reviewed workflow
+can grant temporary access to one synthetic document.
 
-## Local setup in VS Code
+## Local setup for all group members
 
-The application requires PostgreSQL. Its data layer uses `psycopg`, and the
-migrations use PostgreSQL types. SQLite is not supported. The current schema
-does not require `pgvector`. A native local PostgreSQL server allows the app to
-run without Docker.
+Each member has an independent local PostgreSQL database. GitHub shares the
+code and the intentionally public synthetic demo credentials below; it does
+not synchronize database rows. The app requires PostgreSQL on loopback port
+5433 and Python 3.12. Do not use real/customer data or expose the demo server
+to the internet.
 
-The Run and Debug profiles load the existing ignored `.env` without printing
-its contents or changing it. They use a native local PostgreSQL server on port
-5433; API connections use IPv6 loopback `::1`, leaving the common port 5432
-alone. The app uses a valid configured session key or creates a random,
-ignored, owner-only `p3-session-secret.local` file.
+1. Clone this repository: `git clone https://github.com/eightysix086/P3-project.git`,
+   then open the cloned folder in VS Code.
+2. Create and select a Python 3.12 virtual environment (`.venv`) using **Python:
+   Create Environment**, or run `py -3.12 -m venv .venv` in PowerShell. Install
+   dependencies with **P3: Install backend requirements** in Run and Debug, or
+   `..\.venv\Scripts\python.exe -m pip install -r requirements.txt` from
+   `backend` (use `../.venv/bin/python -m pip install -r requirements.txt` on
+   macOS/Linux).
+3. Install/start local PostgreSQL and configure it to listen on `127.0.0.1:5433`.
+   In that local server, create a least-privilege login role and an empty
+   database named `p3_dev` owned by the role. Do not reuse a production role or
+   database. Copy `.env.example` to the ignored `.env`; set `POSTGRES_USER` and
+   `POSTGRES_PASSWORD` to that local role, keep `POSTGRES_DB=p3_dev`,
+   `DATABASE_HOST=127.0.0.1`, `DATABASE_PORT=5433`, and replace the local
+   `SESSION_SECRET` placeholder with a random value of at least 32 characters.
+   Keep `.env` private and uncommitted. If either role or database already
+   exists, inspect it and preserve its data rather than recreating it.
+4. In VS Code Run and Debug, choose **P3: Inspect local database**. On a newly
+   created empty `p3_dev`, choose **P3: Apply database migration**. If it has
+   tables but no Alembic revision, stop and inspect it before migrating.
+5. From `backend`, run the idempotent seed command:
 
-1. In VS Code, install the Python and Python Debugger extensions. Use the
-   Command Palette's **Python: Create Environment** action to create `.venv`
-   with Python 3.12, then select that interpreter. In Run and Debug, select
-   **P3: Install backend requirements** to install `backend/requirements.txt`
-   without typing a terminal command.
-2. Install and initialize a local PostgreSQL server using its graphical app.
-   Set its port to `5433`; on this workstation Postgres.app is installed and
-   the PostgreSQL 16 server is initialized on that port. Keep the server local
-   and use synthetic data only.
-3. Open **Run and Debug** and select **P3: Prepare local PostgreSQL**. This
-   creates the configured least-privilege application role and `p3_dev` only
-   when absent. It leaves existing roles and databases unchanged and stops if
-   an existing `p3_dev` database has a different owner. Postgres.app may ask
-   you to allow VS Code to connect without a password; approve that specific
-   app for this local server if prompted. Keep Postgres.app's permission
-   prompts enabled.
-4. Select **P3: Inspect local database**. If the database is empty, select
-   **P3: Apply database migration**. It applies the initial schema or the
-   additive role, document, and Google integration revisions. If tables exist
-   without an Alembic revision, stop and review the database.
-5. Select **P3: Prepare demo accounts**. It prepares exactly three featured
-   synthetic accounts. New passwords are random, unique, owner-only, and saved
-   in the ignored `p3-demo-credentials.local.json` file. Existing passwords
-   are preserved. A prior `approver.demo` user and credential, if present, are
-   preserved but are not featured on the sign-in page.
-6. Select **P3: Run application**. VS Code opens the FastAPI-served app at
-   [http://127.0.0.1:8000/](http://127.0.0.1:8000/) when the server is ready.
-   Stop the app with VS Code's Stop button; do not use Live Server for sign-in.
+   ```powershell
+   ..\.venv\Scripts\python.exe -m app.seed_demo_accounts --target p3_dev --env-file ..\.env
+   ```
+
+   On macOS/Linux use `../.venv/bin/python -m app.seed_demo_accounts --target p3_dev --env-file ../.env`.
+   It inserts only missing approved accounts. Matching existing accounts and
+   passwords remain unchanged; mismatched existing accounts cause a safe stop.
+   It refuses any database other than local `p3_dev` on port 5433 and refuses
+   privileged database roles. It never seeds `p3_test`.
+6. Choose **P3: Run application** in Run and Debug. VS Code opens the FastAPI
+   app at [http://127.0.0.1:8000/](http://127.0.0.1:8000/); stop it with the
+   VS Code Stop button. Five Server/Live Server serves only static files and
+   does not start the backend.
+7. Sign in as **Bob**, **John**, or **Michael** using the usernames and public
+   synthetic passwords in [docs/demo-accounts.md](docs/demo-accounts.md).
+   Selecting a card fills only the username; enter its password normally.
+
+These are deliberately public, non-production demo credentials. Anyone who
+can read the repository can use them; never use them for real accounts or
+production. The repository's GitHub visibility was not verified, so the
+credentials are treated as public. See [Local Demo Guide](docs/demo-guide.md)
+for role capabilities and [Database Migrations](docs/database-migrations.md)
+for migration details.
 
 ## Role permissions
 
@@ -56,11 +71,21 @@ ignored, owner-only `p3-session-secret.local` file.
 | `support.demo` | Support | View and comment only on tickets assigned to this Support account or explicitly designated to it; access five shared documents. Cannot create tickets or change status. |
 | `employee.demo` | Employee | Create tickets and view or comment only on tickets they own; access two shared documents. |
 
+The `human_approver` role can review pending synthetic-document access requests
+and read minimized security audit events. It receives no general ticket or
+document access. Employees, Support, and Administrators can submit an access
+request under their database permissions. A request never grants access by
+itself: an approver other than the requester must approve the exact eight-hour
+grant, then the requester must execute it within ten minutes. The grant expires
+after eight hours; the request itself expires after 24 hours. Administrators
+retain their existing ticket read scope, and no role can change ticket status.
+
 The sign-in cards fill the username only. Each account still requires its
 password and the normal authentication flow. Permissions are loaded from the
 database and enforced by backend APIs; the browser cannot set a role. The
-`human_approver` role remains in the project catalog, but has no featured demo
-account while sensitive-action review is unimplemented. New accounts created
+`human_approver` role has no featured login card; an Administrator can assign
+it to a synthetic account for the limited approval and audit-review workflow.
+New accounts created
 by an administrator receive a random password shown once in the browser. The
 administrator form accepts only synthetic `.demo` account names, derives its
 display name and `example.test` email server-side, and does not accept a
@@ -72,11 +97,36 @@ backend-enforced role grants for listing, search, details, and downloads.
 Google Calendar is read-only. Google Docs can be selected with Picker and
 viewed as plain text; selected files are scoped to the signed-in P3 user.
 Google remains optional until local credentials are configured. Account
-creation, role changes, and activation changes produce local account audit
-records. There is no audit viewer, account deletion, password recovery, AI,
-RAG, or human approval workflow.
+creation, role changes, activation changes, authentication, retrieval, and
+approval events are audited. The restricted audit view filters minimized
+events by correlation ID. Application routes do not edit or delete these rows,
+but a database owner or compromised database credential could; retention is
+unresolved. Account deletion, password recovery, semantic RAG, and assistant
+memory are not implemented.
 
 See [Authentication and Ticket API](docs/authentication-and-tickets.md),
 [Database Migrations](docs/database-migrations.md),
 [Google Calendar and Drive setup](docs/google-integrations.md), and the
 [Local Demo Guide](docs/demo-guide.md) for role-specific steps and API details.
+
+## Optional OpenAI assistant
+
+The read-only assistant is disabled by default. The app starts without an API
+key, and the test runner always disables live calls. Do not enable it until
+provider data sharing and API costs have been explicitly approved. After that
+approval, configure `OPENAI_API_KEY` only in the ignored server-side `.env`,
+set `ASSISTANT_LIVE_ENABLED=true`, and restart the API. Never place the key in
+browser code, `tests/.env.test`, `.env.example`, or Git. See the
+[Phase 3 assistant and privacy notes](docs/phase3-llm-assistant.md) for the
+model choice, data sent to OpenAI, retention limits, and tests.
+
+The assistant has a PostgreSQL-backed atomic fixed-window limit of five turns
+per user per UTC-aligned minute, shared across API processes using the same
+database. The limit is an abuse control, not a provider-token or spending
+ceiling, and fixed-window boundary bursts are possible. The app sends one turn
+at a time and does not persist conversations. Retrieval uses PostgreSQL text
+search without vectors. A conditional assistant tool can only submit an
+access request when the user explicitly asks and includes one document UUID;
+a human must review it before any permission change. See the
+[final report](docs/final-report.md) for the final security review and known
+limitations.

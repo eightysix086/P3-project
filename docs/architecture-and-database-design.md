@@ -466,7 +466,11 @@ retrieval needs; its concrete implementation is deferred to schema review.
 
 Threat IDs refer to the companion [requirements and threat model](./REQUIREMENTS-THREAT-MODEL.md).
 
-## 8. UI alignment
+## 8. UI alignment — original design snapshot
+
+**Status: Superseded as a description of the current application.** The table
+below documents the earlier UI proposal only; the actual implementation is
+recorded in [Current UI implementation](#current-ui-implementation).
 
 `index.html` and `style.css` are a visual dashboard prototype. The intended
 Company X screen shows navigation, summary cards, recent tickets, pending
@@ -496,6 +500,38 @@ implementation should retain the visual intent only after owner review; it
 must call the backend for real identity, data, search, approvals, and audit
 views.
 
+### Current UI implementation
+
+The current application is served from `index.html`, `style.css`, and vanilla
+`app.js`; it is not a React client. The browser is an untrusted presentation
+layer. It uses the authenticated FastAPI session, sends CSRF headers on
+state-changing requests, and renders user-controlled content through text
+sinks. The assistant page posts one message at a time and renders answers and
+backend-derived source references as text. It does not submit earlier turns or
+store a transcript in browser storage.
+
+| Current screen | Current implementation | Remaining gap |
+|---|---|---|
+| Login and role display | Session-backed login; roles shown from `/auth/me`. | Demo identities and passwords remain synthetic/local. |
+| Tickets | Authorized ticket list/detail and permitted comments. | Ticket status changes are disabled. |
+| Documents | Role-filtered synthetic PostgreSQL documents and per-user Google Docs. | PostgreSQL retrieval uses text search; Google remains a separate optional integration. |
+| Assistant | Optional one-turn `/assistant/ask` interface with four authorized retrieval tools and a conditional temporary-document-access request proposal tool. | Live calls are gated off by default; no transcript or streaming. The request tool only creates a pending request and never grants access. |
+| Audit | Retrieval, assistant, authentication, access-request and approval events use `security_audit_events`; permission-gated `/admin/audit/events` provides bounded review. | Application-level append-only behavior is not tamper-proof against database-owner or compromised database credentials; retention is unresolved. |
+| Access requests and approvals | `/access-requests`, `/admin/approvals`, and the frontend request/review pages support fixed eight-hour synthetic-document grants after separate human review. | Review is limited to one allow-listed action. Approval expires after ten minutes, request after 24 hours; no ticket writes or status changes are enabled. |
+
+Assistant turns are limited by an atomic PostgreSQL upsert to five per user
+per UTC-aligned 60-second fixed window. Instances using the same database
+share the counter. The fixed window can allow up to ten requests around an
+adjacent-window boundary and is not a provider spend ceiling. Authorized
+resource retrieval remains in the existing SQL policy layer. No vectors or
+embeddings are used. The current test role owns both the database and audit
+table, so application-level append-only audit handling is not resistant to
+database-owner tampering. See [the final security review](./owasp-agentic-security-review.md)
+for the current role inspection and recommended DBA-provisioned separation.
+
+The UI remains a static frontend by design for this semester project. A React
+rewrite is not required for the current assistant scope.
+
 ## 9. Confirmed decisions, assumptions, and open recommendations
 
 ### 9.1 Confirmed project decisions
@@ -517,6 +553,10 @@ views.
 - Multiple agents, persistent agent memory, arbitrary SQL/shell/code execution,
   real enterprise integrations, real data, and production deployment are out
   of MVP scope.
+- The current assistant uses the OpenAI Responses API only when explicitly
+  enabled in server configuration. Its verified default model is
+  `gpt-6.1-sol`; the live-call flag defaults off. Model evidence and provider
+  data controls are recorded in [Phase 3 implementation](./phase3-llm-assistant.md).
 
 ### 9.2 Assumptions and recommendations for review
 

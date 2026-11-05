@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+from uuid import uuid4
 
 from fastapi import FastAPI, Request, Response, status
 from fastapi.exceptions import RequestValidationError
@@ -11,8 +12,12 @@ from starlette.middleware.sessions import SessionMiddleware
 from app.database import database_is_ready
 from app.auth import router as auth_router
 from app.accounts import router as accounts_router
+from app.audit_review import router as audit_review_router
+from app.access_requests import router as access_requests_router
+from app.assistant import router as assistant_router
 from app.documents import router as documents_router
 from app.google import router as google_router
+from app.retrieval import router as retrieval_router
 from app.tickets import router as tickets_router
 
 
@@ -49,15 +54,25 @@ app.add_middleware(
 app.include_router(auth_router)
 app.include_router(tickets_router)
 app.include_router(accounts_router)
+app.include_router(audit_review_router)
+app.include_router(access_requests_router)
 app.include_router(documents_router)
 app.include_router(google_router)
+app.include_router(retrieval_router)
+app.include_router(assistant_router)
 
 
 @app.middleware("http")
 async def disable_private_api_caching(request: Request, call_next):
+    correlation_id = None
+    if request.url.path.startswith(("/retrieval/", "/assistant/", "/access-requests", "/admin/approvals", "/admin/audit")) or request.url.path.startswith("/auth/"):
+        correlation_id = uuid4()
+        request.state.correlation_id = correlation_id
     response = await call_next(request)
-    if request.url.path.startswith(("/auth/", "/tickets", "/admin/", "/documents", "/google/")):
+    if request.url.path.startswith(("/auth/", "/tickets", "/admin/", "/documents", "/google/", "/retrieval/", "/assistant/", "/access-requests")):
         response.headers["Cache-Control"] = "no-store"
+    if correlation_id is not None:
+        response.headers["X-Correlation-ID"] = str(correlation_id)
     return response
 
 

@@ -15,7 +15,12 @@ const ticketLoadState = document.getElementById("ticket-load-state");
 const ticketDetail = document.getElementById("ticket-detail");
 const commentForm = document.getElementById("comment-form");
 const commentBody = document.getElementById("comment-body");
-const pageNames = ["assistant", "tickets", "calendar", "documents"];
+const assistantForm = document.getElementById("assistant-form");
+const assistantPrompt = document.getElementById("assistant-prompt");
+const assistantSend = document.getElementById("assistant-send");
+const assistantTranscript = document.getElementById("assistant-transcript");
+const assistantConnectionNote = document.getElementById("assistant-connection-note");
+const pageNames = ["assistant", "tickets", "calendar", "documents", "requests", "approvals", "audit"];
 const pickerButton = document.getElementById("pick-drive-file");
 
 let csrfToken = "";
@@ -27,6 +32,9 @@ let calendarRequestId = 0;
 let documentRequestId = 0;
 let documentDetailRequestId = 0;
 let ticketsRequestId = 0;
+let assistantAvailable = false;
+let assistantBusy = false;
+let assistantRequestId = 0;
 let calendarEvents = [];
 let calendarLoading = false;
 let googleConnection = null;
@@ -100,6 +108,10 @@ function replaceRoute(page) {
 
 function showAuthenticated(user, landOnAssistant = false) {
 	currentUser = user;
+	const userPermissions = new Set(user.permissions || []);
+	for (const link of document.querySelectorAll("[data-permission-link]")) {
+		link.hidden = !userPermissions.has(link.dataset.permissionLink);
+	}
 	loginView.hidden = true;
 	appShell.hidden = false;
 	document.getElementById("user-name").textContent = user.display_name;
@@ -107,6 +119,7 @@ function showAuthenticated(user, landOnAssistant = false) {
 	const initials = user.display_name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
 	document.getElementById("user-avatar").textContent = initials || "U";
 	if (landOnAssistant || !pageNames.includes(window.location.hash.slice(1))) replaceRoute("assistant");
+	void loadAssistantStatus();
 	void routeToCurrentPage(false);
 }
 
@@ -141,6 +154,11 @@ function showLogin(message = "") {
 	csrfToken = "";
 	currentUser = null;
 	document.getElementById("assistant-prompt").value = "";
+	assistantRequestId += 1;
+	assistantAvailable = false;
+	assistantBusy = false;
+	assistantTranscript.replaceChildren();
+	assistantSend.disabled = true;
 	ticketRequestId += 1;
 	detailRequestId += 1;
 	ticketsRequestId += 1;
@@ -156,6 +174,104 @@ function showLogin(message = "") {
 	setMessage(appMessage, "");
 	setMessage(loginMessage, message, Boolean(message));
 	window.history.replaceState(null, "", window.location.pathname);
+}
+
+function setAssistantAvailability(available) {
+	assistantAvailable = available;
+	const state = document.getElementById("assistant-connection-state");
+	state.textContent = available ? "Assistant ready" : "Assistant offline";
+	assistantConnectionNote.textContent = available
+		? "This request sends your prompt and any authorized excerpts to OpenAI. P3 does not save chat history."
+		: "Assistant is unavailable. Prompts are not sent or saved.";
+	assistantSend.disabled = !available || assistantBusy || !assistantPrompt.value.trim();
+}
+
+async function loadAssistantStatus() {
+	const checkedUser = currentUser;
+	if (!checkedUser) return;
+	try {
+		const result = await api("/assistant/status");
+		if (currentUser !== checkedUser) return;
+		setAssistantAvailability(result.available === true);
+	} catch (_error) {
+		if (currentUser === checkedUser) setAssistantAvailability(false);
+	}
+}
+
+function renderAssistantResult(message, answer, sources, loading = false, actionRequests = []) {
+	assistantTranscript.replaceChildren();
+	const question = document.createElement("div");
+	question.className = "assistant-turn";
+	question.textContent = message;
+	const reply = document.createElement("div");
+	reply.className = `assistant-reply${loading ? " assistant-loading" : ""}`;
+	reply.setAttribute("role", "status");
+	const answerText = document.createElement("p");
+	answerText.textContent = answer;
+	reply.append(answerText);
+	if (!loading && Array.isArray(sources) && sources.length > 0) {
+		const list = document.createElement("ul");
+		list.className = "assistant-sources";
+		list.setAttribute("aria-label", "Sources");
+		for (const source of sources) {
+			if (!source || typeof source.label !== "string" || typeof source.type !== "string" || typeof source.id !== "string") continue;
+			const item = document.createElement("li");
+			item.textContent = `${source.type === "ticket" ? "Ticket" : "Document"}: ${source.label} (${source.id})`;
+			list.append(item);
+		}
+		if (list.childElementCount) reply.append(list);
+	}
+	if (!loading && Array.isArray(actionRequests) && actionRequests.length > 0) {
+		const actions = document.createElement("ul");
+		actions.className = "assistant-sources";
+		for (const action of actionRequests) {
+			if (!action || typeof action.request_id !== "string" || typeof action.status !== "string") continue;
+			const item = document.createElement("li");
+			item.textContent = `Access request ${action.request_id}: ${action.status}. It grants no access until approved and executed.`;
+			actions.append(item);
+		}
+		if (actions.childElementCount) reply.append(actions);
+	}
+	assistantTranscript.append(question, reply);
+	assistantTranscript.scrollTop = assistantTranscript.scrollHeight;
+}
+
+async function submitAssistantMessage(event) {
+	event.preventDefault();
+	if (!assistantAvailable || assistantBusy) return;
+	const message = assistantPrompt.value.trim();
+	if (!message) return;
+	const requestId = ++assistantRequestId;
+	assistantBusy = true;
+	assistantSend.disabled = true;
+	assistantPrompt.disabled = true;
+	renderAssistantResult(message, "Searching information you are authorized to access…", [], true);
+	try {
+		const result = await api("/assistant/ask", {
+			method: "POST",
+			body: JSON.stringify({ message }),
+		});
+		if (requestId !== assistantRequestId || !currentUser) return;
+		assistantPrompt.value = "";
+		renderAssistantResult(message, result.answer, result.sources, false, result.action_requests);
+	} catch (error) {
+		if (requestId !== assistantRequestId || !currentUser) return;
+		if (error instanceof ApiError && error.statusCode === 401) {
+			displayApiError(error);
+			return;
+		}
+		renderAssistantResult(
+			message,
+			error instanceof ApiError ? error.message : "The assistant is unavailable. Try again later.",
+			[],
+		);
+	} finally {
+		if (requestId === assistantRequestId) {
+			assistantBusy = false;
+			assistantPrompt.disabled = false;
+			assistantSend.disabled = !assistantAvailable || !assistantPrompt.value.trim();
+		}
+	}
 }
 
 function displayApiError(error, target = appMessage) {
@@ -608,6 +724,108 @@ async function loadDocuments() {
 	}
 }
 
+async function loadOwnAccessRequests() {
+	const list = document.getElementById("own-access-requests");
+	list.replaceChildren();
+	const result = await api("/access-requests");
+	for (const request of result.items || []) {
+		const item = document.createElement("li");
+		const summary = document.createElement("p");
+		summary.textContent = `${request.request_id} · document ${request.document_id} · ${request.status} · expires ${formatDate(request.expires_at)}`;
+		item.append(summary);
+		if (request.status === "approved") {
+			const execute = document.createElement("button");
+			execute.type = "button";
+			execute.className = "secondary-button";
+			execute.textContent = "Execute approved access";
+			execute.addEventListener("click", async () => {
+				execute.disabled = true;
+				const message = document.getElementById("access-request-message");
+				try {
+					await api(`/access-requests/${encodeURIComponent(request.request_id)}/execute`, { method: "POST" });
+					setMessage(message, "Temporary document access is active for eight hours.");
+					await loadOwnAccessRequests();
+				} catch (error) {
+					execute.disabled = false;
+					displayApiError(error, message);
+				}
+			});
+			item.append(execute);
+		}
+		list.append(item);
+	}
+	if (!list.childElementCount) {
+		const empty = document.createElement("li");
+		empty.textContent = "You have no access requests.";
+		list.append(empty);
+	}
+}
+
+async function loadApprovalQueue() {
+	const list = document.getElementById("approval-queue");
+	const message = document.getElementById("approvals-message");
+	list.replaceChildren();
+	setMessage(message, "Loading pending requests…");
+	try {
+		const result = await api("/admin/approvals");
+		for (const request of result.items || []) {
+			const item = document.createElement("li");
+			const summary = document.createElement("p");
+			summary.textContent = `Requester ${request.requester_name} (${request.requester_identity}) · ${request.action} · document ${request.document_title || "unavailable"} (${request.document_id}) · ${request.grant_duration_hours} hours · expires ${formatDate(request.expires_at)}`;
+			const justification = document.createElement("p");
+			justification.textContent = `Justification: ${request.justification}`;
+			const actions = document.createElement("div");
+			actions.className = "integration-actions";
+			for (const decision of ["approve", "reject"]) {
+				const button = document.createElement("button");
+				button.type = "button";
+				button.className = decision === "approve" ? "secondary-button" : "quiet-button";
+				button.textContent = decision === "approve" ? "Approve" : "Reject";
+				button.addEventListener("click", async () => {
+					button.disabled = true;
+					try {
+						await api(`/admin/approvals/${encodeURIComponent(request.request_id)}/decision`, {
+							method: "POST", body: JSON.stringify({ decision }),
+						});
+						setMessage(message, decision === "approve" ? "Request approved." : "Request rejected.");
+						await loadApprovalQueue();
+					} catch (error) {
+						button.disabled = false;
+						displayApiError(error, message);
+					}
+				});
+				actions.append(button);
+			}
+			item.append(summary, justification, actions);
+			list.append(item);
+		}
+		setMessage(message, list.childElementCount ? "Review each exact proposal before deciding." : "No pending requests.");
+	} catch (error) {
+		displayApiError(error, message);
+	}
+}
+
+async function loadAuditEvents() {
+	const list = document.getElementById("audit-events");
+	const message = document.getElementById("audit-message");
+	list.replaceChildren();
+	const correlation = document.getElementById("audit-correlation").value.trim();
+	const query = correlation ? `?correlation_id=${encodeURIComponent(correlation)}&limit=100` : "?limit=100";
+	try {
+		const result = await api(`/admin/audit/events${query}`);
+		for (const event of result.items || []) {
+			const item = document.createElement("li");
+			const summary = document.createElement("p");
+			summary.textContent = `${event.created_at} · ${event.operation} · ${event.outcome} · actor ${event.actor_user_id} · correlation ${event.correlation_id} · results ${event.result_count}${event.reason_code ? ` · ${event.reason_code}` : ""}`;
+			item.append(summary);
+			list.append(item);
+		}
+		setMessage(message, `${list.childElementCount} event${list.childElementCount === 1 ? "" : "s"} shown. Event detail is minimized.`);
+	} catch (error) {
+		displayApiError(error, message);
+	}
+}
+
 async function openDocumentDetail(title, source, request) {
 	const panel = document.getElementById("document-detail-panel");
 	const titleNode = document.getElementById("document-detail-title");
@@ -707,6 +925,11 @@ pickerButton.addEventListener("click", async () => {
 async function routeToCurrentPage(shouldFocus = true) {
 	if (!currentUser) return;
 	let page = window.location.hash.slice(1);
+	const pagePermissions = { requests: "access_request.create", approvals: "action_approval.review", audit: "audit.read" };
+	if (pagePermissions[page] && !(currentUser.permissions || []).includes(pagePermissions[page])) {
+		page = "assistant";
+		replaceRoute(page);
+	}
 	if (!pageNames.includes(page)) {
 		page = "assistant";
 		replaceRoute(page);
@@ -737,6 +960,11 @@ async function routeToCurrentPage(shouldFocus = true) {
 		await loadGoogleStatus();
 		await loadDocuments();
 	}
+	if (page === "requests") {
+		try { await loadOwnAccessRequests(); } catch (error) { displayApiError(error, document.getElementById("access-request-message")); }
+	}
+	if (page === "approvals") await loadApprovalQueue();
+	if (page === "audit") await loadAuditEvents();
 }
 
 async function initialize() {
@@ -777,6 +1005,17 @@ loginForm.addEventListener("submit", async (event) => {
 	} catch (error) {
 		loginPassword.value = "";
 		setMessage(loginMessage, error instanceof ApiError ? error.message : "The service is unavailable. Try again.", true);
+	}
+});
+
+assistantForm.addEventListener("submit", (event) => void submitAssistantMessage(event));
+assistantPrompt.addEventListener("input", () => {
+	assistantSend.disabled = !assistantAvailable || assistantBusy || !assistantPrompt.value.trim();
+});
+assistantPrompt.addEventListener("keydown", (event) => {
+	if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+		event.preventDefault();
+		assistantForm.requestSubmit();
 	}
 });
 
@@ -830,6 +1069,24 @@ document.getElementById("next-month").addEventListener("click", () => {
 document.getElementById("document-search-form").addEventListener("submit", (event) => {
 	event.preventDefault();
 	void loadDocuments();
+});
+document.getElementById("access-request-form").addEventListener("submit", async (event) => {
+	event.preventDefault();
+	const form = event.currentTarget;
+	const message = document.getElementById("access-request-message");
+	try {
+		const result = await api("/access-requests", { method: "POST", body: JSON.stringify({
+			document_id: document.getElementById("access-request-document").value.trim(),
+			justification: document.getElementById("access-request-justification").value,
+		}) });
+		form.reset();
+		setMessage(message, `Request ${result.request_id} is ${result.status}. No access is granted until approval and execution.`);
+		await loadOwnAccessRequests();
+	} catch (error) { displayApiError(error, message); }
+});
+document.getElementById("audit-search-form").addEventListener("submit", (event) => {
+	event.preventDefault();
+	void loadAuditEvents();
 });
 document.getElementById("close-document-detail").addEventListener("click", () => {
 	documentDetailRequestId += 1;
