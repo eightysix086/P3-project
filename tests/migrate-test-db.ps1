@@ -1,3 +1,5 @@
+# Apply migrations only to the dedicated, non-superuser loopback p3_test database.
+# The allow-list and process-scoped variables prevent accidental development-DB use.
 $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $envFile = Join-Path $PSScriptRoot ".env.test"

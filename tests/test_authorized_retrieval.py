@@ -1,3 +1,10 @@
+"""Verify document and ticket retrieval applies effective authorization consistently.
+
+The tests create synthetic principals and grants, call the FastAPI retrieval routes,
+and assert allowed, denied, missing, and malformed requests do not disclose
+restricted resources.
+"""
+
 from __future__ import annotations
 
 from uuid import uuid4

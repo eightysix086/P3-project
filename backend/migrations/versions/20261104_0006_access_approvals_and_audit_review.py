@@ -36,12 +36,14 @@ _NEW_REASONS = (
 
 
 def upgrade() -> None:
+    """Apply this migration revision, creating the schema objects described by the SQL operations below."""
     permission_table = sa.table(
         "permissions",
         sa.column("permission_id", postgresql.UUID(as_uuid=True)),
         sa.column("permission_key", sa.String()),
         sa.column("description", sa.Text()),
     )
+    # Apply the schema change in Alembic order so this revision remains reversible.
     op.bulk_insert(
         permission_table,
         [
@@ -163,6 +165,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Reverse this migration revision in dependency-safe order, removing only the objects introduced here."""
     bind = op.get_bind()
     for table_name in ("document_user_grants", "action_executions", "action_approvals", "access_requests"):
         if bind.execute(sa.text(f"SELECT count(*) FROM {table_name}")).scalar_one():
@@ -170,6 +173,7 @@ def downgrade() -> None:
     if bind.execute(sa.text("SELECT count(*) FROM security_audit_events WHERE operation_key IN ('access.request', 'approval.review', 'access.execute', 'audit.read', 'authentication.login', 'authentication.logout', 'assistant.tool.request_access')")).scalar_one():
         raise RuntimeError("Access/approval/audit events exist; preserve revision 0006.")
 
+    # Apply the schema change in Alembic order so this revision remains reversible.
     op.drop_index("ix_document_user_grants_scope", table_name="document_user_grants")
     op.drop_table("document_user_grants")
     op.drop_table("action_executions")

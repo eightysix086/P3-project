@@ -1,3 +1,9 @@
+"""Exercise document grants and endpoint authorization for synthetic principals.
+
+HTTP assertions and direct database checks verify ownership, role grants, revocation,
+and denial behavior while guarding against disclosure of restricted document data.
+"""
+
 from __future__ import annotations
 
 from uuid import uuid4

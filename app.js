@@ -1,3 +1,14 @@
+/**
+ * Browser-side controller for the P3 Secure Support single-page interface.
+ *
+ * This file connects the HTML controls in index.html to the FastAPI routes in
+ * backend/app/main.py. It keeps short-lived display state in memory, sends
+ * same-origin requests with the server-issued CSRF token, and renders server
+ * responses as text or DOM nodes rather than interpreting them as HTML.
+ * Authentication, authorization, ticket/document scope, audit logging, rate
+ * limiting, and assistant restrictions are enforced by the backend; this
+ * file only provides presentation and interaction behavior.
+ */
 "use strict";
 
 const loginView = document.getElementById("login-view");
@@ -54,18 +65,22 @@ class ApiError extends Error {
 }
 
 function setMessage(element, message, isError = false) {
+	// Put server feedback into a text node and mark errors for accessible styling.
 	element.textContent = message;
 	element.classList.toggle("is-error", isError);
 }
 
 async function api(path, options = {}) {
+	// Normalize the method so the CSRF decision below is consistent for every caller.
 	const method = (options.method || "GET").toUpperCase();
+	// Start with caller headers, then add the headers expected by the JSON API.
 	const headers = new Headers(options.headers || {});
 	headers.set("Accept", "application/json");
 	if (options.body !== undefined) headers.set("Content-Type", "application/json");
 	if (!["GET", "HEAD", "OPTIONS"].includes(method) && csrfToken) {
 		headers.set("X-CSRF-Token", csrfToken);
 	}
+	// Cookies are sent only to this origin; no credentials are copied to another site.
 	const response = await fetch(path, {
 		...options,
 		method,
@@ -78,6 +93,7 @@ async function api(path, options = {}) {
 		const contentType = response.headers.get("content-type") || "";
 		if (contentType.includes("application/json")) payload = await response.json();
 	}
+	// Convert non-2xx responses into one predictable error type for the page handlers.
 	if (!response.ok) {
 		const message = payload && typeof payload.detail === "string"
 			? payload.detail
@@ -88,11 +104,13 @@ async function api(path, options = {}) {
 }
 
 async function loadCsrfToken() {
+	// Obtain the token that the backend requires before state-changing requests.
 	const response = await api("/auth/csrf");
 	csrfToken = response.csrf_token;
 }
 
 function roleLabel(roles) {
+	// Translate database permission role identifiers into labels suitable for the header.
 	const labels = {
 		employee: "Employee",
 		support: "Support",
@@ -103,10 +121,13 @@ function roleLabel(roles) {
 }
 
 function replaceRoute(page) {
+	// Keep navigation in the URL fragment without causing a full page reload.
 	window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#${page}`);
 }
 
 function showAuthenticated(user, landOnAssistant = false) {
+	// The user object comes from the authenticated backend response; it controls
+	// navigation visibility for usability, while the backend remains authoritative.
 	currentUser = user;
 	const userPermissions = new Set(user.permissions || []);
 	for (const link of document.querySelectorAll("[data-permission-link]")) {
@@ -124,6 +145,7 @@ function showAuthenticated(user, landOnAssistant = false) {
 }
 
 function clearTicketView() {
+	// Remove ticket data and form state when the account changes or logs out.
 	tickets = [];
 	selectedTicketId = null;
 	ticketList.replaceChildren();
@@ -136,6 +158,7 @@ function clearTicketView() {
 }
 
 function clearGoogleViews() {
+	// Remove Google and document data so it cannot remain visible after logout.
 	googleConnection = null;
 	calendarEvents = [];
 	calendarLoading = false;
@@ -151,6 +174,7 @@ function clearGoogleViews() {
 }
 
 function showLogin(message = "") {
+	// Invalidate outstanding requests and erase in-memory account data before showing login.
 	csrfToken = "";
 	currentUser = null;
 	document.getElementById("assistant-prompt").value = "";
@@ -177,6 +201,7 @@ function showLogin(message = "") {
 }
 
 function setAssistantAvailability(available) {
+	// Reflect the server's availability result and prevent sending while unavailable.
 	assistantAvailable = available;
 	const state = document.getElementById("assistant-connection-state");
 	state.textContent = available ? "Assistant ready" : "Assistant offline";
@@ -187,6 +212,7 @@ function setAssistantAvailability(available) {
 }
 
 async function loadAssistantStatus() {
+	// Ask whether live assistant calls are possible without exposing provider secrets.
 	const checkedUser = currentUser;
 	if (!checkedUser) return;
 	try {
@@ -199,6 +225,7 @@ async function loadAssistantStatus() {
 }
 
 function renderAssistantResult(message, answer, sources, loading = false, actionRequests = []) {
+	// Rebuild the transcript from trusted display fields using text nodes, not HTML.
 	assistantTranscript.replaceChildren();
 	const question = document.createElement("div");
 	question.className = "assistant-turn";
@@ -237,6 +264,8 @@ function renderAssistantResult(message, answer, sources, loading = false, action
 }
 
 async function submitAssistantMessage(event) {
+	// Send one prompt at a time; the backend performs authentication, rate limiting,
+	// retrieval authorization, tool validation, and provider communication.
 	event.preventDefault();
 	if (!assistantAvailable || assistantBusy) return;
 	const message = assistantPrompt.value.trim();
@@ -275,6 +304,7 @@ async function submitAssistantMessage(event) {
 }
 
 function displayApiError(error, target = appMessage) {
+	// Show a safe, user-facing message while avoiding raw exception details.
 	if (error instanceof ApiError && error.statusCode === 401) {
 		showLogin("Your session expired. Sign in again.");
 		return;
@@ -283,6 +313,7 @@ function displayApiError(error, target = appMessage) {
 }
 
 function displayGoogleError(error, target) {
+	// Convert optional Google failures into the same safe page-message format.
 	if (error instanceof ApiError && error.statusCode === 409 && googleConnection?.connected) {
 		googleConnection.needs_reconnect = true;
 		renderGoogleConnection();
@@ -291,16 +322,19 @@ function displayGoogleError(error, target) {
 }
 
 function formatDate(value, options = {}) {
+	// Format server timestamps consistently for the user's locale.
 	const date = new Date(value);
 	return Number.isNaN(date.getTime()) ? "" : date.toLocaleString(undefined, options);
 }
 
 function statusClass(value) {
+	// Choose a CSS state class from a server status value.
 	const names = { open: "status-open", in_progress: "status-progress", waiting: "status-waiting", resolved: "status-resolved" };
 	return names[value] || "status-open";
 }
 
 function renderTicketList() {
+	// Draw only the ticket rows currently returned for this authenticated user.
 	ticketList.replaceChildren();
 	for (const ticket of tickets) {
 		const item = document.createElement("li");
@@ -332,6 +366,7 @@ function renderTicketList() {
 }
 
 function renderComments(comments) {
+	// Render comment text as text so ticket content cannot inject markup.
 	const list = document.getElementById("comment-list");
 	list.replaceChildren();
 	if (comments.length === 0) {
@@ -360,6 +395,7 @@ function renderComments(comments) {
 }
 
 async function selectTicket(ticketId) {
+	// Load one already-listed ticket and rely on the backend for final scope checks.
 	selectedTicketId = ticketId;
 	const requestId = ++detailRequestId;
 	renderTicketList();
@@ -391,6 +427,7 @@ async function selectTicket(ticketId) {
 }
 
 async function loadTickets() {
+	// Request the current user's authorized ticket list and render it.
 	if (!currentUser) return;
 	const requestId = ++ticketsRequestId;
 	detailRequestId += 1;
@@ -417,6 +454,7 @@ async function loadTickets() {
 }
 
 function eventDateKey(event) {
+	// Convert a calendar event start into the key used by the month grid.
 	if (event.all_day) return event.start || "";
 	const date = new Date(event.start);
 	if (Number.isNaN(date.getTime())) return "";
@@ -424,6 +462,7 @@ function eventDateKey(event) {
 }
 
 function renderCalendar() {
+	// Build calendar cells from read-only events held in memory.
 	const year = visibleMonth.getFullYear();
 	const month = visibleMonth.getMonth();
 	const monthName = visibleMonth.toLocaleDateString(undefined, { month: "long", year: "numeric" });
@@ -499,6 +538,7 @@ function renderCalendar() {
 }
 
 function connectionButton(label, onClick, disabled = false, className = "secondary-button") {
+	// Create a reusable button for optional Google connection actions.
 	const button = document.createElement("button");
 	button.type = "button";
 	button.className = className;
@@ -509,6 +549,7 @@ function connectionButton(label, onClick, disabled = false, className = "seconda
 }
 
 function renderGoogleConnection() {
+	// Show connection state without exposing OAuth tokens or provider credentials.
 	const destinations = [
 		["calendar-connection-state", "calendar-connection-actions"],
 		["drive-connection-state", "drive-connection-actions"],
@@ -562,6 +603,7 @@ function renderGoogleConnection() {
 }
 
 async function loadGoogleStatus() {
+	// Ask the backend for this P3 user's Google connection status.
 	try {
 		googleConnection = await api("/google/status");
 		renderGoogleConnection();
@@ -575,6 +617,7 @@ async function loadGoogleStatus() {
 }
 
 async function disconnectGoogle() {
+	// Request removal of only the current user's Google connection.
 	try {
 		const pickerConfigured = Boolean(googleConnection?.picker_configured);
 		const oauthConfigured = Boolean(googleConnection?.oauth_configured);
@@ -603,6 +646,7 @@ async function disconnectGoogle() {
 }
 
 async function loadCalendarEvents() {
+	// Fetch read-only primary-calendar events for the current P3 user.
 	if (!currentUser || !googleConnection?.connected) {
 		calendarEvents = [];
 		calendarLoading = false;
@@ -633,6 +677,7 @@ async function loadCalendarEvents() {
 }
 
 function renderP3Documents() {
+	// Render the backend-filtered synthetic documents and their permitted actions.
 	const list = document.getElementById("document-list");
 	const empty = document.getElementById("document-empty");
 	list.replaceChildren();
@@ -665,6 +710,7 @@ function renderP3Documents() {
 }
 
 function renderDriveDocuments() {
+	// Render only Drive selections returned for the signed-in P3 user.
 	const list = document.getElementById("drive-document-list");
 	const empty = document.getElementById("drive-document-empty");
 	list.replaceChildren();
@@ -688,6 +734,7 @@ function renderDriveDocuments() {
 }
 
 async function loadDocuments() {
+	// Load synthetic documents and per-user Drive selections for this page.
 	if (!currentUser) return;
 	const requestId = ++documentRequestId;
 	const message = document.getElementById("documents-message");
@@ -725,6 +772,7 @@ async function loadDocuments() {
 }
 
 async function loadOwnAccessRequests() {
+	// Load requests created by the current user for the requests page.
 	const list = document.getElementById("own-access-requests");
 	list.replaceChildren();
 	const result = await api("/access-requests");
@@ -762,6 +810,7 @@ async function loadOwnAccessRequests() {
 }
 
 async function loadApprovalQueue() {
+	// Load pending requests only when the backend grants review permission.
 	const list = document.getElementById("approval-queue");
 	const message = document.getElementById("approvals-message");
 	list.replaceChildren();
@@ -806,6 +855,7 @@ async function loadApprovalQueue() {
 }
 
 async function loadAuditEvents() {
+	// Load minimized security events for an authorized human approver.
 	const list = document.getElementById("audit-events");
 	const message = document.getElementById("audit-message");
 	list.replaceChildren();
@@ -827,6 +877,7 @@ async function loadAuditEvents() {
 }
 
 async function openDocumentDetail(title, source, request) {
+	// Fetch and display one document while retaining its source and scope context.
 	const panel = document.getElementById("document-detail-panel");
 	const titleNode = document.getElementById("document-detail-title");
 	const bodyNode = document.getElementById("document-detail-body");
@@ -855,14 +906,17 @@ async function openDocumentDetail(title, source, request) {
 }
 
 function openP3Document(documentId) {
+	// Open a synthetic document through the backend detail endpoint.
 	return openDocumentDetail("Loading document…", "P3 library", () => api(`/documents/${encodeURIComponent(documentId)}`));
 }
 
 function openDriveDocument(fileId) {
+	// Open a selected Google document through the per-user backend endpoint.
 	return openDocumentDetail("Loading Google Doc…", "Your Google Drive", () => api(`/google/drive/files/${encodeURIComponent(fileId)}`));
 }
 
 async function loadPickerScript() {
+	// Load Google's Picker library only when the user explicitly starts selection.
 	if (window.google?.picker && window.gapi?.load) return;
 	if (!pickerScriptPromise) {
 		pickerScriptPromise = new Promise((resolve, reject) => {
@@ -881,6 +935,7 @@ async function loadPickerScript() {
 }
 
 async function savePickedFile(fileId) {
+	// Persist a selected Drive file through the authenticated backend flow.
 	try {
 		await api("/google/drive/files", { method: "POST", body: JSON.stringify({ file_id: fileId }) });
 		setMessage(document.getElementById("documents-message"), "Google Doc added to your P3 workspace.");
@@ -923,6 +978,7 @@ pickerButton.addEventListener("click", async () => {
 });
 
 async function routeToCurrentPage(shouldFocus = true) {
+	// Select one page from the URL and load only the data that page needs.
 	if (!currentUser) return;
 	let page = window.location.hash.slice(1);
 	const pagePermissions = { requests: "access_request.create", approvals: "action_approval.review", audit: "audit.read" };
@@ -968,6 +1024,7 @@ async function routeToCurrentPage(shouldFocus = true) {
 }
 
 async function initialize() {
+	// Establish CSRF/session state before enabling any authenticated interaction.
 	try {
 		await loadCsrfToken();
 		const result = await api("/auth/me");

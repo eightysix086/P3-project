@@ -45,6 +45,7 @@ class DecisionBody(BaseModel):
 
 
 def _correlation_id(request: Request) -> UUID:
+    """Internal helper for the correlation id step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     correlation_id = getattr(request.state, "correlation_id", None)
     if not isinstance(correlation_id, UUID):
         raise HTTPException(status_code=503, detail="Request unavailable.")
@@ -52,6 +53,7 @@ def _correlation_id(request: Request) -> UUID:
 
 
 def _digest(requester_id: UUID, document_id: UUID, duration_hours: int) -> str:
+    """Internal helper for the digest step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     canonical = json.dumps(
         {
             "action": ACTION_KEY,
@@ -75,6 +77,7 @@ def _audit(
     request_id: UUID,
     reason: str | None = None,
 ) -> None:
+    """Internal helper for the audit step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     append_retrieval_event(
         connection,
         correlation_id=_correlation_id(request),
@@ -91,6 +94,7 @@ def _audit(
 def _permission_or_audit_denial(
     request: Request, user: dict[str, Any], permission: str, operation: str
 ) -> None:
+    """Internal helper for the permission or audit denial step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     try:
         require_permission(user, permission)
     except HTTPException:
@@ -113,9 +117,11 @@ def _permission_or_audit_denial(
         raise
 
 
+# Enforce the request-level CSRF boundary before changing state or using privileged data.
 def _require_csrf_or_audit(
     request: Request, user: dict[str, Any], operation: str, supplied_token: str | None
 ) -> None:
+    """Internal helper for the require csrf or audit step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     try:
         require_csrf(request, supplied_token)
     except HTTPException as error:
@@ -139,10 +145,12 @@ def create_access_request_for_user(
     document_id: UUID,
     justification: str,
 ) -> dict[str, Any]:
+    """Handle the create access request for user operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     require_permission(user, ACCESS_REQUEST_CREATE)
     request_id = uuid4()
     parameter_digest = _digest(user["user_id_value"], document_id, GRANT_DURATION_HOURS)
     with database_session() as connection:
+        # Use the server-side database here so authorization and response data follow the persisted state.
         connection.execute(
             """UPDATE access_requests AS ar SET status = 'expired'
                WHERE ar.requester_user_id = %s AND ar.document_id = %s
@@ -213,8 +221,10 @@ def submit_access_request(
     payload: AccessRequestBody,
     request: Request,
     user: CurrentUser,
+    # Enforce the request-level CSRF boundary before changing state or using privileged data.
     x_csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
 ) -> dict[str, Any]:
+    """Handle the submit access request operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     _permission_or_audit_denial(request, user, ACCESS_REQUEST_CREATE, "access.request")
     _require_csrf_or_audit(request, user, "access.request", x_csrf_token)
     return create_access_request_for_user(
@@ -224,8 +234,10 @@ def submit_access_request(
 
 @router.get("/access-requests")
 def list_own_access_requests(request: Request, user: CurrentUser) -> dict[str, list[dict[str, Any]]]:
+    """Handle the list own access requests operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     _permission_or_audit_denial(request, user, ACCESS_REQUEST_CREATE, "access.request")
     with database_session() as connection:
+        # Use the server-side database here so authorization and response data follow the persisted state.
         rows = connection.execute(
             """SELECT ar.request_id, ar.document_id, ar.status, ar.created_at,
                       ar.expires_at, aa.expires_at AS approval_expires_at
@@ -260,8 +272,10 @@ def list_own_access_requests(request: Request, user: CurrentUser) -> dict[str, l
 
 @router.get("/admin/approvals")
 def list_pending_approvals(request: Request, user: CurrentUser) -> dict[str, list[dict[str, Any]]]:
+    """Handle the list pending approvals operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     _permission_or_audit_denial(request, user, ACTION_APPROVAL_REVIEW, "approval.review")
     with database_session() as connection:
+        # Use the server-side database here so authorization and response data follow the persisted state.
         rows = connection.execute(
             """SELECT ar.request_id, ar.requester_user_id, requester.identity_subject,
                       requester.display_name AS requester_name, ar.document_id,
@@ -308,8 +322,10 @@ def decide_access_request(
     payload: DecisionBody,
     request: Request,
     user: CurrentUser,
+    # Enforce the request-level CSRF boundary before changing state or using privileged data.
     x_csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
 ) -> dict[str, Any]:
+    """Handle the decide access request operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     _permission_or_audit_denial(request, user, ACTION_APPROVAL_REVIEW, "approval.review")
     _require_csrf_or_audit(request, user, "approval.review", x_csrf_token)
     if not isinstance(getattr(request.state, "correlation_id", None), UUID):
@@ -391,8 +407,10 @@ def execute_approved_access_request(
     request_id: UUID,
     request: Request,
     user: CurrentUser,
+    # Enforce the request-level CSRF boundary before changing state or using privileged data.
     x_csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
 ) -> dict[str, Any]:
+    """Handle the execute approved access request operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     _permission_or_audit_denial(request, user, ACCESS_REQUEST_CREATE, "access.execute")
     require_permission(user, DOCUMENT_READ_ROLE)
     _require_csrf_or_audit(request, user, "access.execute", x_csrf_token)

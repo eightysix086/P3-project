@@ -17,6 +17,7 @@ password_hasher = PasswordHash.recommended()
 
 
 def main() -> int:
+    """Run this module as a command-line entry point using the local configuration and validation rules below."""
     parser = argparse.ArgumentParser(
         description="Create one synthetic P3 user in the local development database."
     )
@@ -51,6 +52,7 @@ def main() -> int:
     user_id = uuid4()
     try:
         with connect_local_database() as connection:
+            # Use the server-side database here so authorization and response data follow the persisted state.
             role = connection.execute(
                 "SELECT role_id FROM roles WHERE role_key = %s AND is_active",
                 (args.role,),

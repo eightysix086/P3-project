@@ -1,3 +1,10 @@
+"""Validate deterministic demo-account setup against its public manifest.
+
+The tests compare seeded synthetic identities, password behavior, roles, and
+idempotence through the seed module and HTTP login path without introducing secrets
+or relying on production accounts.
+"""
+
 from __future__ import annotations
 
 from copy import deepcopy

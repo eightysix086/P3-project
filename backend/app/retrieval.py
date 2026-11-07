@@ -38,6 +38,7 @@ class SearchRequest(BaseModel):
 
 
 def _correlation_id(request: Request) -> UUID:
+    """Internal helper for the correlation id step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     value = getattr(request.state, "correlation_id", None)
     if not isinstance(value, UUID):
         raise HTTPException(status_code=503, detail="Retrieval is temporarily unavailable.")
@@ -45,6 +46,7 @@ def _correlation_id(request: Request) -> UUID:
 
 
 def _escaped_like_query(query: str) -> str:
+    """Internal helper for the escaped like query step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     escaped = query.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     return f"%{escaped}%"
 
@@ -61,6 +63,7 @@ def _write_event(
     target_id: UUID | None = None,
     reason_code: AuditReason = None,
 ) -> None:
+    """Internal helper for the write event step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     try:
         append_retrieval_event(
             connection,
@@ -89,6 +92,7 @@ def _record_error_best_effort(
     target_type: str | None,
     target_id: UUID | None,
 ) -> None:
+    """Internal helper for the record error best effort step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     try:
         with database_session() as connection:
             _write_event(
@@ -121,6 +125,7 @@ def _audited_retrieval(
     target_id: UUID | None,
     retrieve: Callable[[Any], T | None],
 ) -> T:
+    """Internal helper for the audited retrieval step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     denial: HTTPException | None = None
     try:
         with database_session() as connection:
@@ -184,8 +189,10 @@ def _audited_retrieval(
 
 
 def _ticket_search(connection: Any, user: dict[str, Any], query: str) -> list[dict[str, Any]]:
+    """Internal helper for the ticket search step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     scope, scope_parameters = _read_scope(user)
     pattern = _escaped_like_query(query)
+    # Use the server-side database here so authorization and response data follow the persisted state.
     return connection.execute(
         f"""
         SELECT t.ticket_id, t.ticket_number, t.subject, t.status, t.created_at,
@@ -202,6 +209,7 @@ def _ticket_search(connection: Any, user: dict[str, Any], query: str) -> list[di
     ).fetchall()
 
 
+# Enforce the request-level CSRF boundary before changing state or using privileged data.
 def _require_csrf_audited(
     request: Request,
     user: dict[str, Any],
@@ -210,6 +218,7 @@ def _require_csrf_audited(
     operation: AuditOperation,
     target_type: AuditTargetType,
 ) -> None:
+    """Internal helper for the require csrf audited step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     try:
         require_csrf(request, token)
     except HTTPException as error:
@@ -229,8 +238,10 @@ def _require_csrf_audited(
 
 
 def _document_search(connection: Any, user: dict[str, Any], query: str) -> list[dict[str, Any]]:
+    """Internal helper for the document search step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     require_permission(user, DOCUMENT_READ_ROLE)
     pattern = _escaped_like_query(query)
+    # Use the server-side database here so authorization and response data follow the persisted state.
     return connection.execute(
         f"""
         SELECT d.document_id, d.title, d.created_at,
@@ -246,6 +257,7 @@ def _document_search(connection: Any, user: dict[str, Any], query: str) -> list[
 
 
 def _document_read(connection: Any, document_id: UUID, user: dict[str, Any]) -> dict[str, Any] | None:
+    """Internal helper for the document read step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     require_permission(user, DOCUMENT_READ_ROLE)
     return _visible_document(connection, document_id, user["user_id_value"])
 
@@ -253,6 +265,7 @@ def _document_read(connection: Any, document_id: UUID, user: dict[str, Any]) -> 
 def search_tickets_for_user(
     request: Request, user: dict[str, Any], query: str
 ) -> dict[str, Any]:
+    """Handle the search tickets for user operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     rows = _audited_retrieval(
         request,
         user,
@@ -276,6 +289,7 @@ def search_tickets_for_user(
 
 
 def get_ticket_for_user(request: Request, user: dict[str, Any], ticket_id: UUID) -> dict[str, Any]:
+    """Handle the get ticket for user operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     row = _audited_retrieval(
         request,
         user,
@@ -300,6 +314,7 @@ def get_ticket_for_user(request: Request, user: dict[str, Any], ticket_id: UUID)
 def search_documents_for_user(
     request: Request, user: dict[str, Any], query: str
 ) -> dict[str, Any]:
+    """Handle the search documents for user operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     rows = _audited_retrieval(
         request,
         user,
@@ -323,6 +338,7 @@ def search_documents_for_user(
 def get_document_for_user(
     request: Request, user: dict[str, Any], document_id: UUID
 ) -> dict[str, Any]:
+    """Handle the get document for user operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     row = _audited_retrieval(
         request,
         user,
@@ -347,8 +363,10 @@ def search_tickets(
     payload: SearchRequest,
     request: Request,
     user: CurrentUser,
+    # Enforce the request-level CSRF boundary before changing state or using privileged data.
     x_csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
 ) -> dict[str, Any]:
+    """Handle the search tickets operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     _require_csrf_audited(
         request, user, x_csrf_token, operation="ticket.search", target_type="ticket"
     )
@@ -357,6 +375,7 @@ def search_tickets(
 
 @router.get("/tickets/{ticket_id}")
 def read_ticket(ticket_id: UUID, request: Request, user: CurrentUser) -> dict[str, Any]:
+    """Handle the read ticket operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     return get_ticket_for_user(request, user, ticket_id)
 
 
@@ -365,8 +384,10 @@ def search_documents(
     payload: SearchRequest,
     request: Request,
     user: CurrentUser,
+    # Enforce the request-level CSRF boundary before changing state or using privileged data.
     x_csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
 ) -> dict[str, Any]:
+    """Handle the search documents operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     _require_csrf_audited(
         request, user, x_csrf_token, operation="document.search", target_type="document"
     )
@@ -375,4 +396,5 @@ def search_documents(
 
 @router.get("/documents/{document_id}")
 def read_document(document_id: UUID, request: Request, user: CurrentUser) -> dict[str, Any]:
+    """Handle the read document operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     return get_document_for_user(request, user, document_id)

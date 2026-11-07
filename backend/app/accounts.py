@@ -52,6 +52,8 @@ class ActiveState(BaseModel):
 
 
 def _account_query(connection: Any, user_id: UUID) -> dict[str, Any] | None:
+    # Use the server-side database here so authorization and response data follow the persisted state.
+    """Internal helper for the account query step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     return connection.execute(
         """
         SELECT u.user_id, u.identity_subject, u.display_name, u.is_active,
@@ -71,6 +73,7 @@ def _account_query(connection: Any, user_id: UUID) -> dict[str, Any] | None:
 
 
 def _account_response(row: dict[str, Any]) -> dict[str, Any]:
+    """Internal helper for the account response step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     return {
         "user_id": str(row["user_id"]),
         "identity_subject": row["identity_subject"],
@@ -81,8 +84,10 @@ def _account_response(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def _role_id(connection: Any, role_key: str) -> UUID:
+    """Internal helper for the role id step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     if role_key not in ALLOWED_ROLE_KEYS:
         raise HTTPException(status_code=422, detail="Invalid role.")
+    # Use the server-side database here so authorization and response data follow the persisted state.
     row = connection.execute(
         "SELECT role_id FROM roles WHERE role_key = %s AND is_active",
         (role_key,),
@@ -100,6 +105,8 @@ def _audit(
     action: str,
     details: dict[str, Any],
 ) -> None:
+    # Use the server-side database here so authorization and response data follow the persisted state.
+    """Internal helper for the audit step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     connection.execute(
         """
         INSERT INTO demo_account_audit_events (
@@ -112,8 +119,10 @@ def _audit(
 
 @router.get("")
 def list_demo_accounts(user: CurrentUser) -> dict[str, list[dict[str, Any]]]:
+    """Handle the list demo accounts operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     require_permission(user, DEMO_ACCOUNTS_READ)
     with database_session() as connection:
+        # Use the server-side database here so authorization and response data follow the persisted state.
         rows = connection.execute(
             """
             SELECT u.user_id, u.identity_subject, u.display_name, u.is_active,
@@ -138,8 +147,10 @@ def create_demo_account(
     payload: DemoAccountCreate,
     request: Request,
     user: CurrentUser,
+    # Enforce the request-level CSRF boundary before changing state or using privileged data.
     x_csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
 ) -> dict[str, Any]:
+    """Handle the create demo account operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     require_permission(user, DEMO_ACCOUNTS_CREATE)
     require_csrf(request, x_csrf_token)
     new_user_id = uuid4()
@@ -200,8 +211,10 @@ def assign_role(
     payload: RoleAssignment,
     request: Request,
     user: CurrentUser,
+    # Enforce the request-level CSRF boundary before changing state or using privileged data.
     x_csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
 ) -> dict[str, Any]:
+    """Handle the assign role operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     require_permission(user, DEMO_ACCOUNTS_ASSIGN_ROLE)
     require_csrf(request, x_csrf_token)
     if user_id == user["user_id_value"]:
@@ -260,8 +273,10 @@ def set_demo_account_active(
     payload: ActiveState,
     request: Request,
     user: CurrentUser,
+    # Enforce the request-level CSRF boundary before changing state or using privileged data.
     x_csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
 ) -> dict[str, Any]:
+    """Handle the set demo account active operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     require_permission(user, DEMO_ACCOUNTS_SET_ACTIVE)
     require_csrf(request, x_csrf_token)
     if user_id == user["user_id_value"]:

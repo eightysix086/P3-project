@@ -25,6 +25,7 @@ def list_audit_events(
     actor_user_id: UUID | None = None,
     correlation_id: UUID | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
+    """Handle the list audit events operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     request_id = getattr(request.state, "correlation_id", None)
     if not isinstance(request_id, UUID):
         raise HTTPException(status_code=503, detail="Audit review is temporarily unavailable.")
@@ -46,6 +47,7 @@ def list_audit_events(
         raise
 
     with database_session() as connection:
+        # Use the server-side database here so authorization and response data follow the persisted state.
         rows = connection.execute(
             """SELECT event_id, correlation_id, actor_user_id, operation_key,
                       target_type, target_id, outcome, result_count, reason_code, created_at

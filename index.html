@@ -1,3 +1,11 @@
+<!--
+	P3 Secure Support portal shell.
+	This document defines the login screen and the signed-in pages that app.js
+	controls. It communicates with the FastAPI backend only through app.js;
+	roles, permissions, document visibility, and security decisions are never
+	trusted from this markup. The forms and navigation are presentation surfaces
+	for tickets, the optional assistant, Google data, approvals, and audit review.
+-->
 <!doctype html>
 <html lang="en">
 <head>
@@ -57,6 +65,7 @@
 	</main>
 
 	<div class="app-shell" id="app-shell" hidden>
+		<!-- The authenticated shell is hidden until app.js confirms the session. -->
 		<aside class="sidebar" aria-label="Workspace navigation">
 			<a class="brand-lockup" href="#assistant" aria-label="Company X Assistant">
 				<span class="brand-mark" aria-hidden="true">CX</span>
@@ -107,6 +116,7 @@
 				<p class="app-message" id="app-message" role="status" aria-live="polite"></p>
 
 				<section class="page assistant-page" id="assistant-page" data-page="assistant" aria-labelledby="assistant-title" hidden>
+					<!-- The assistant form sends a single bounded prompt to POST /assistant/ask. -->
 					<div class="assistant-content">
 						<div class="assistant-emblem" aria-hidden="true">
 							<div class="emblem-orbit orbit-one"></div>

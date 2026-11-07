@@ -18,6 +18,7 @@ P3_DATABASE = "p3_dev"
 
 
 def _configured_app_role() -> tuple[str, str]:
+    """Internal helper for the configured app role step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     role = os.environ.get("POSTGRES_USER", "")
     password = os.environ.get("POSTGRES_PASSWORD", "")
     if (
@@ -36,6 +37,8 @@ def _configured_app_role() -> tuple[str, str]:
 
 
 def _ensure_role(connection: psycopg.Connection, role: str, password: str) -> bool:
+    # Use the server-side database here so authorization and response data follow the persisted state.
+    """Internal helper for the ensure role step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     existing = connection.execute(
         """
         SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole,
@@ -69,6 +72,8 @@ def _ensure_role(connection: psycopg.Connection, role: str, password: str) -> bo
 
 
 def _ensure_database(connection: psycopg.Connection, role: str) -> bool:
+    # Use the server-side database here so authorization and response data follow the persisted state.
+    """Internal helper for the ensure database step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     existing = connection.execute(
         """
         SELECT pg_get_userbyid(datdba) AS owner
@@ -92,6 +97,7 @@ def _ensure_database(connection: psycopg.Connection, role: str) -> bool:
 
 
 def main() -> int:
+    """Run this module as a command-line entry point using the local configuration and validation rules below."""
     try:
         role, password = _configured_app_role()
         administrator = getpass.getuser()

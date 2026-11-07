@@ -23,6 +23,8 @@ timestamp_type = sa.DateTime(timezone=True)
 
 
 def upgrade() -> None:
+    """Apply this migration revision, creating the schema objects described by the SQL operations below."""
+    # Apply the schema change in Alembic order so this revision remains reversible.
     op.create_table(
         "users",
         sa.Column("user_id", uuid_type, primary_key=True),
@@ -201,6 +203,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Reverse this migration revision in dependency-safe order, removing only the objects introduced here."""
+    # Apply the schema change in Alembic order so this revision remains reversible.
     op.drop_index("ix_ticket_comments_ticket_created_at", table_name="ticket_comments")
     op.drop_table("ticket_comments")
     op.drop_index("ix_tickets_assignee_user_id", table_name="tickets")

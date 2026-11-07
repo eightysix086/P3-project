@@ -1,3 +1,10 @@
+"""Verify access-request approval lifecycles, authorization, expiry, and auditing.
+
+These database-backed tests call the FastAPI endpoints with synthetic users and
+documents, then inspect state and audit rows to ensure requests do not grant access
+until valid approval and execution checks have completed.
+"""
+
 from __future__ import annotations
 
 import pytest

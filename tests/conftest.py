@@ -1,4 +1,10 @@
-"""Shared fixtures. Every database-backed test is pinned to local p3_test."""
+"""Configure isolated integration tests and enforce their database safety boundary.
+
+Fixtures import the FastAPI application through the backend path, create synthetic
+records, exercise the HTTP/session and PostgreSQL interfaces, and remove only the
+UUIDs they created. Collection-time checks reject non-loopback hosts, non-test
+databases, and superuser credentials before application tests can run.
+"""
 
 from __future__ import annotations
 

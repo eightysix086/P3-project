@@ -35,6 +35,8 @@ OR EXISTS (
 
 
 def _visible_document(connection: Any, document_id: UUID, user_id: UUID) -> dict[str, Any] | None:
+    # Use the server-side database here so authorization and response data follow the persisted state.
+    """Internal helper for the visible document step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     return connection.execute(
         f"""
         SELECT d.document_id, d.title, d.body, d.created_at
@@ -50,6 +52,7 @@ def list_documents(
     user: CurrentUser,
     q: str | None = Query(default=None, max_length=120),
 ) -> dict[str, list[dict[str, Any]]]:
+    """Handle the list documents operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     require_permission(user, DOCUMENT_READ_ROLE)
     conditions = [_ACCESS_CLAUSE]
     parameters: list[Any] = [user["user_id_value"], user["user_id_value"]]
@@ -58,6 +61,7 @@ def list_documents(
         conditions.append("(d.title ILIKE %s ESCAPE E'\\\\' OR d.body ILIKE %s ESCAPE E'\\\\')")
         parameters.extend((f"%{escaped}%", f"%{escaped}%"))
     with database_session() as connection:
+        # Use the server-side database here so authorization and response data follow the persisted state.
         rows = connection.execute(
             f"""
             SELECT d.document_id, d.title, d.created_at,
@@ -84,6 +88,7 @@ def list_documents(
 
 @router.get("/{document_id}")
 def get_document(document_id: UUID, user: CurrentUser) -> dict[str, Any]:
+    """Handle the get document operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     require_permission(user, DOCUMENT_READ_ROLE)
     with database_session() as connection:
         row = _visible_document(connection, document_id, user["user_id_value"])
@@ -100,6 +105,7 @@ def get_document(document_id: UUID, user: CurrentUser) -> dict[str, Any]:
 
 @router.get("/{document_id}/download")
 def download_document(document_id: UUID, user: CurrentUser) -> Response:
+    """Handle the download document operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     require_permission(user, DOCUMENT_READ_ROLE)
     with database_session() as connection:
         row = _visible_document(connection, document_id, user["user_id_value"])

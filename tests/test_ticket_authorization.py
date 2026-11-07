@@ -1,3 +1,10 @@
+"""Verify ticket visibility, mutation, support grants, and ownership boundaries.
+
+Synthetic users and tickets are exercised through the application's HTTP routes so
+assertions cover allowed access, denial responses, and protection from cross-user
+disclosure or unauthorized changes.
+"""
+
 from __future__ import annotations
 
 import pytest

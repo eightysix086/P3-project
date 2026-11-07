@@ -1,3 +1,11 @@
+"""Small HTTP and SQL helpers shared by tests of the application modules.
+
+The login helper obtains the application's CSRF token before asserting a successful
+session response; the permission helper reads effective role permissions directly
+from the isolated test database so endpoint assertions can verify authorization
+state without changing production code.
+"""
+
 from __future__ import annotations
 
 from uuid import UUID
@@ -6,6 +14,7 @@ from fastapi.testclient import TestClient
 
 
 def login(client: TestClient, user: dict) -> dict:
+    """Authenticate a synthetic user through the same CSRF-protected API as clients."""
     csrf = client.get("/auth/csrf").json()["csrf_token"]
     response = client.post(
         "/auth/login",
@@ -17,6 +26,7 @@ def login(client: TestClient, user: dict) -> dict:
 
 
 def raw_user_permissions(db, user_id: UUID) -> set[str]:
+    """Return active permissions resolved from the test database's role assignments."""
     row = db["connection"].execute(
         """SELECT COALESCE(array_agg(DISTINCT p.permission_key)
                     FILTER (WHERE p.permission_key IS NOT NULL), ARRAY[]::text[]) AS keys

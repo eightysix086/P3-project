@@ -1,3 +1,10 @@
+/*
+	P3 Secure Support visual system.
+	This stylesheet controls layout, colors, focus states, forms, navigation,
+	ticket/document cards, assistant messages, and responsive behavior defined
+	in index.html. It contains no authorization or data handling; all security
+	decisions and escaping of returned content belong to app.js and the backend.
+*/
 :root {
 	--navy-950: #0c1b2b;
 	--navy-900: #12283d;

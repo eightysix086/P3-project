@@ -65,6 +65,7 @@ password_hasher = PasswordHash.recommended()
 
 
 def _read_credential_file(path: Path, *, allow_legacy_approver: bool) -> dict[str, dict[str, str]]:
+    """Internal helper for the read credential file step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, json.JSONDecodeError) as error:
@@ -128,6 +129,7 @@ def _load_demo_credentials() -> dict[str, str]:
 
 
 def _validate_target_settings(target: str, settings: Mapping[str, str]) -> None:
+    """Internal helper for the validate target settings step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     if target != TARGET_DATABASE:
         raise RuntimeError("Demo seeding requires an explicit --target p3_dev.")
     if settings.get("POSTGRES_DB") != TARGET_DATABASE:
@@ -169,6 +171,8 @@ def _load_env_file(path: Path) -> dict[str, str]:
 
 
 def _validate_connection_identity(connection: Any, target: str) -> None:
+    # Use the server-side database here so authorization and response data follow the persisted state.
+    """Internal helper for the validate connection identity step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     row = connection.execute(
         """SELECT current_database() AS database_name, current_user AS role_name,
                   role.rolsuper AS is_superuser,
@@ -183,7 +187,9 @@ def _validate_connection_identity(connection: Any, target: str) -> None:
 
 
 def _existing_demo_users(connection: Any) -> dict[str, dict[str, Any]]:
+    """Internal helper for the existing demo users step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     identities = [account["identity_subject"] for account in DEMO_ACCOUNTS]
+    # Use the server-side database here so authorization and response data follow the persisted state.
     rows = connection.execute(
         """SELECT u.user_id, u.identity_subject, u.display_name, u.email,
                   u.password_hash, u.is_active, u.is_synthetic,
@@ -205,6 +211,7 @@ def _existing_demo_users(connection: Any) -> dict[str, dict[str, Any]]:
 def _validate_existing_account(
     row: Mapping[str, Any], account: Mapping[str, Any], password: str
 ) -> None:
+    """Internal helper for the validate existing account step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     expected_roles = [account["role"]]
     allowed_names = {account["display_name"], *account["previous_display_names"]}
     try:
@@ -241,6 +248,7 @@ def prepare_demo_accounts(
     with connection_factory() as connection:
         _validate_connection_identity(connection, target)
         expected_roles = [account["role"] for account in DEMO_ACCOUNTS]
+        # Use the server-side database here so authorization and response data follow the persisted state.
         role_rows = connection.execute(
             "SELECT role_key, role_id FROM roles WHERE is_active AND role_key = ANY(%s)",
             (expected_roles,),
@@ -297,6 +305,7 @@ def prepare_demo_accounts(
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run this module as a command-line entry point using the local configuration and validation rules below."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--target",

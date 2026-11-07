@@ -1,3 +1,10 @@
+"""Exercise administrator account mutations and their security/audit boundaries.
+
+The tests communicate with account-management HTTP routes using synthetic identities
+and assert role, activation, self-mutation, identity, CSRF, and attributable-audit
+rules without changing real accounts.
+"""
+
 from __future__ import annotations
 
 from uuid import uuid4

@@ -33,6 +33,8 @@ ROLE_PERMISSION_KEYS = (
 
 
 def upgrade() -> None:
+    """Apply this migration revision, creating the schema objects described by the SQL operations below."""
+    # Apply the schema change in Alembic order so this revision remains reversible.
     op.add_column(
         "users",
         sa.Column(
@@ -183,6 +185,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Reverse this migration revision in dependency-safe order, removing only the objects introduced here."""
     bind = op.get_bind()
     support_accounts = bind.execute(
         sa.text(
@@ -215,6 +218,7 @@ def downgrade() -> None:
             "markers, or audit records. Preserve them by keeping this revision applied."
         )
 
+    # Apply the schema change in Alembic order so this revision remains reversible.
     op.drop_index(
         "ix_demo_account_audit_events_created_at",
         table_name="demo_account_audit_events",

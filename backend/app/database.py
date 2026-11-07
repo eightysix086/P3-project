@@ -60,6 +60,7 @@ def database_is_ready() -> bool:
     """Return whether PostgreSQL accepts a simple connection and query."""
     try:
         with connect_local_database() as connection:
+            # Use the server-side database here so authorization and response data follow the persisted state.
             return connection.execute("SELECT 1 AS ready").fetchone()["ready"] == 1
     except (KeyError, ValueError, RuntimeError, psycopg.Error):
         return False

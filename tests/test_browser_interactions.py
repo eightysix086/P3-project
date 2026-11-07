@@ -1,3 +1,10 @@
+"""Run browser-level checks for the local demo's authentication and access flows.
+
+Playwright connects to a locally started application, uses only synthetic demo
+accounts, and asserts rendered ordering, approval behavior, and text-safe document
+content from the user's visible interface.
+"""
+
 from __future__ import annotations
 
 import os

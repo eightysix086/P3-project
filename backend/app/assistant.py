@@ -120,6 +120,7 @@ class AccessRequestArguments(BaseModel):
 
 
 def _search_schema(field: str) -> dict[str, Any]:
+    """Internal helper for the search schema step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     return {
         "type": "object",
         "properties": {field: {"type": "string", "minLength": 1, "maxLength": 120}},
@@ -129,6 +130,7 @@ def _search_schema(field: str) -> dict[str, Any]:
 
 
 def _id_schema(field: str) -> dict[str, Any]:
+    """Internal helper for the id schema step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     return {
         "type": "object",
         "properties": {
@@ -202,12 +204,14 @@ _TOOL_AUDIT_KEYS: dict[str, AuditOperation] = {
 
 class AssistantFailure(Exception):
     def __init__(self, reason: AuditReason, *, denied: bool = False) -> None:
+        """Internal helper for the init step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
         super().__init__(reason or "assistant_error")
         self.reason = reason
         self.denied = denied
 
 
 def _correlation_id(request: Request) -> UUID:
+    """Internal helper for the correlation id step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     value = getattr(request.state, "correlation_id", None)
     if not isinstance(value, UUID):
         raise HTTPException(status_code=503, detail="Assistant is temporarily unavailable.")
@@ -225,6 +229,7 @@ def _record_event(
     target_id: UUID | None = None,
     reason_code: AuditReason = None,
 ) -> None:
+    """Internal helper for the record event step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     try:
         with database_session() as connection:
             append_retrieval_event(
@@ -243,6 +248,7 @@ def _record_event(
 
 
 def _parse_arguments(call: FunctionCall) -> tuple[dict[str, Any], UUID | None]:
+    """Internal helper for the parse arguments step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     if not isinstance(call.arguments, str) or len(call.arguments) > 1024:
         raise ValueError("tool arguments exceed their bound")
     value = json.loads(call.arguments)
@@ -268,6 +274,7 @@ def _parse_arguments(call: FunctionCall) -> tuple[dict[str, Any], UUID | None]:
 
 
 def _tools_for_message(message: str, user: dict[str, Any]) -> list[dict[str, Any]]:
+    """Internal helper for the tools for message step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     tools = list(TOOL_DEFINITIONS)
     uuids = {value.lower() for value in _RESOURCE_UUID.findall(message)}
     if (
@@ -280,6 +287,7 @@ def _tools_for_message(message: str, user: dict[str, Any]) -> list[dict[str, Any
 
 
 def _explicit_access_targets(message: str) -> set[UUID]:
+    """Internal helper for the explicit access targets step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     if not _EXPLICIT_ACCESS_INTENT.search(message):
         return set()
     targets: set[UUID] = set()
@@ -295,6 +303,7 @@ def _explicit_access_targets(message: str) -> set[UUID]:
 
 
 def _safe_tool_result(value: dict[str, Any]) -> str:
+    """Internal helper for the safe tool result step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
 
 
@@ -320,6 +329,7 @@ def _provider_input_budget_units(
 
 
 def _source_rows(tool_name: str, result: dict[str, Any]) -> list[dict[str, str]]:
+    """Internal helper for the source rows step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     rows = result.get("items")
     if rows is None:
         item = result.get("item")
@@ -342,6 +352,7 @@ def _source_rows(tool_name: str, result: dict[str, Any]) -> list[dict[str, str]]
 
 
 def _target_type(tool_name: str) -> AuditTargetType:
+    """Internal helper for the target type step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     if "ticket" in tool_name:
         return "ticket"
     if "document" in tool_name:
@@ -356,6 +367,7 @@ def _audit_invalid_call(
     *,
     reason: AuditReason,
 ) -> None:
+    """Internal helper for the audit invalid call step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     operation = _TOOL_AUDIT_KEYS.get(call.name, "assistant.tool.unknown")
     _record_event(
         request,
@@ -377,6 +389,7 @@ def _validate_call_batch(
     allowed_tool_names: set[str],
     allowed_access_targets: set[UUID],
 ) -> list[tuple[FunctionCall, dict[str, Any], UUID | None]]:
+    """Internal helper for the validate call batch step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     if total_calls + len(calls) > MAX_TOOL_CALLS:
         for call in calls:
             _audit_invalid_call(request, user, call, reason="tool_limit")
@@ -410,6 +423,7 @@ def _execute_tool(
     arguments: dict[str, Any],
     target_id: UUID | None,
 ) -> tuple[dict[str, Any], list[dict[str, str]]]:
+    """Internal helper for the execute tool step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     kind = _target_type(call.name)
     operation = _TOOL_AUDIT_KEYS[call.name]
     try:
@@ -487,6 +501,7 @@ def run_assistant_turn(
     message: str,
     provider: AssistantProvider,
 ) -> tuple[str, list[dict[str, str]], int, list[dict[str, str]]]:
+    """Handle the run assistant turn operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     input_items: list[dict[str, Any]] = [{"role": "user", "content": message}]
     tools = _tools_for_message(message, user)
     allowed_tool_names = {tool["name"] for tool in tools}
@@ -574,6 +589,7 @@ def run_assistant_turn(
 
 
 def _safe_response_error() -> HTTPException:
+    """Internal helper for the safe response error step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     return HTTPException(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         detail="Assistant is temporarily unavailable. Try again later.",
@@ -582,6 +598,7 @@ def _safe_response_error() -> HTTPException:
 
 @router.get("/status")
 def assistant_status(user: CurrentUser) -> dict[str, bool]:
+    """Handle the assistant status operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     del user  # Authentication is required; identity is not needed for this status.
     try:
         return {"available": get_provider() is not None}
@@ -594,8 +611,10 @@ def ask_assistant(
     payload: AssistantRequest,
     request: Request,
     user: CurrentUser,
+    # Enforce the request-level CSRF boundary before changing state or using privileged data.
     x_csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
 ) -> dict[str, Any]:
+    """Handle the ask assistant operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     try:
         require_csrf(request, x_csrf_token)
     except HTTPException as error:

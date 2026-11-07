@@ -1,3 +1,9 @@
+"""Check source-level frontend sinks keep untrusted ticket data rendered as text.
+
+These lightweight assertions read the application JavaScript and inspect renderer
+function bodies; they do not start a browser or execute DOM code.
+"""
+
 from pathlib import Path
 
 

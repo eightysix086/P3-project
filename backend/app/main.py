@@ -64,6 +64,7 @@ app.include_router(assistant_router)
 
 @app.middleware("http")
 async def disable_private_api_caching(request: Request, call_next):
+    """Handle the disable private api caching operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     correlation_id = None
     if request.url.path.startswith(("/retrieval/", "/assistant/", "/access-requests", "/admin/approvals", "/admin/audit")) or request.url.path.startswith("/auth/"):
         correlation_id = uuid4()
@@ -90,16 +91,19 @@ def validation_error_handler(
 
 @app.get("/", include_in_schema=False)
 def web_interface() -> FileResponse:
+    """Handle the web interface operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     return FileResponse(static_directory / "index.html")
 
 
 @app.get("/assets/app.js", include_in_schema=False)
 def javascript_asset() -> FileResponse:
+    """Handle the javascript asset operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     return FileResponse(static_directory / "app.js", media_type="text/javascript")
 
 
 @app.get("/assets/style.css", include_in_schema=False)
 def stylesheet_asset() -> FileResponse:
+    """Handle the stylesheet asset operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     return FileResponse(static_directory / "style.css", media_type="text/css")
 
 

@@ -31,19 +31,23 @@ class ProviderResponse:
 class AssistantProvider(Protocol):
     model: str
 
+    # Keep the provider contract explicit so the live adapter and test doubles share one data shape.
     def create_response(
         self,
         *,
         instructions: str,
         input_items: list[dict[str, Any]],
         tools: list[dict[str, Any]],
-    ) -> ProviderResponse: ...
+    ) -> ProviderResponse:
+        """Describe the provider response contract implemented by concrete adapters."""
+        ...
 
 
 class OpenAIResponsesProvider:
     """Small provider adapter; the SDK is loaded only when live calls are enabled."""
 
     def __init__(self, client: Any, model: str) -> None:
+        """Internal helper for the init step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
         self._client = client
         self.model = model
 
@@ -54,6 +58,7 @@ class OpenAIResponsesProvider:
         input_items: list[dict[str, Any]],
         tools: list[dict[str, Any]],
     ) -> ProviderResponse:
+        """Handle the create response operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
         response = self._client.responses.create(
             model=self.model,
             instructions=instructions,
@@ -94,6 +99,7 @@ def live_provider_enabled() -> bool:
 
 
 def configured_model() -> str:
+    """Handle the configured model operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     candidate = os.environ.get("OPENAI_MODEL", DEFAULT_MODEL).strip()
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}", candidate):
         return ""

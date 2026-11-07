@@ -15,8 +15,10 @@ FEATURED_IDENTITIES = (
 
 
 def main() -> int:
+    """Run this module as a command-line entry point using the local configuration and validation rules below."""
     try:
         with connect_local_database() as connection:
+            # Use the server-side database here so authorization and response data follow the persisted state.
             database_name = connection.execute(
                 "SELECT current_database() AS name"
             ).fetchone()["name"]

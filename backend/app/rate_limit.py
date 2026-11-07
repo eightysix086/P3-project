@@ -19,6 +19,7 @@ def allow_assistant_turn(user_id: UUID) -> bool:
     and later requests in the same window do not grow the counter.
     """
     with database_session() as connection:
+        # Use the server-side database here so authorization and response data follow the persisted state.
         row = connection.execute(
             """INSERT INTO assistant_rate_limit_windows (
                        user_id, window_started_at, request_count

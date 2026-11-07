@@ -1,3 +1,11 @@
+"""Test assistant orchestration, tool authorization, budgets, and fail-closed paths.
+
+The suite injects a deterministic mock provider, sends requests through the
+application's assistant API, and checks tool calls, rate limits, audit events, and
+prompt-injection defenses while ensuring restricted records cannot be retrieved or
+mutated.
+"""
+
 from __future__ import annotations
 
 import json

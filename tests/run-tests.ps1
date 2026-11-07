@@ -1,3 +1,5 @@
+# This wrapper loads only the allow-listed test environment, enforces a loopback
+# p3_test target, disables live assistant calls, and delegates assertions to pytest.
 $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $envFile = Join-Path $PSScriptRoot ".env.test"

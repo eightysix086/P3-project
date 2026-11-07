@@ -48,6 +48,7 @@ def local_database_url() -> URL:
 
 def run_migrations_offline() -> None:
     """Generate SQL without opening a database connection."""
+    # Configure Alembic with the validated local database settings before running migration work.
     context.configure(
         url=local_database_url(),
         target_metadata=None,
@@ -62,6 +63,7 @@ def run_migrations_offline() -> None:
 
 def run_migrations_online() -> None:
     """Run migrations against the explicitly configured local database."""
+    # Configure Alembic with the validated local database settings before running migration work.
     connectable = engine_from_config(
         {"sqlalchemy.url": local_database_url().render_as_string(hide_password=False)},
         prefix="sqlalchemy.",

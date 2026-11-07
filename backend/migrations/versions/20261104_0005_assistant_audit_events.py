@@ -29,6 +29,8 @@ _ASSISTANT_REASONS = (
 
 
 def upgrade() -> None:
+    """Apply this migration revision, creating the schema objects described by the SQL operations below."""
+    # Apply the schema change in Alembic order so this revision remains reversible.
     op.drop_constraint(
         "ck_security_audit_operation_key", "security_audit_events", type_="check"
     )
@@ -51,6 +53,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Reverse this migration revision in dependency-safe order, removing only the objects introduced here."""
     bind = op.get_bind()
     assistant_count = bind.execute(
         sa.text(
@@ -63,6 +66,7 @@ def downgrade() -> None:
         raise RuntimeError(
             "Assistant audit events exist. Preserve them by keeping this revision applied."
         )
+    # Apply the schema change in Alembic order so this revision remains reversible.
     op.drop_constraint(
         "ck_security_audit_operation_key", "security_audit_events", type_="check"
     )

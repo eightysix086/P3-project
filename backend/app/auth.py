@@ -31,6 +31,8 @@ class LoginInput(BaseModel):
 
 
 def _user_query(connection: Any, user_id: UUID) -> dict[str, Any] | None:
+    # Use the server-side database here so authorization and response data follow the persisted state.
+    """Internal helper for the user query step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     row = connection.execute(
         """
         SELECT u.user_id, u.identity_subject, u.display_name, u.email, u.is_active,
@@ -58,6 +60,7 @@ def _user_query(connection: Any, user_id: UUID) -> dict[str, Any] | None:
 
 
 def _public_user(row: dict[str, Any]) -> dict[str, Any]:
+    """Internal helper for the public user step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     return {
         "user_id": str(row["user_id"]),
         "identity_subject": row["identity_subject"],
@@ -68,7 +71,9 @@ def _public_user(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+# Enforce the request-level CSRF boundary before changing state or using privileged data.
 def csrf_token_for(request: Request) -> str:
+    """Handle the csrf token for operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     token = request.session.get("csrf_token")
     if not isinstance(token, str) or len(token) < 32:
         token = secrets.token_urlsafe(32)
@@ -76,7 +81,9 @@ def csrf_token_for(request: Request) -> str:
     return token
 
 
+# Enforce the request-level CSRF boundary before changing state or using privileged data.
 def require_csrf(request: Request, supplied_token: str | None) -> None:
+    """Handle the require csrf operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     expected_token = request.session.get("csrf_token")
     if (
         not isinstance(expected_token, str)
@@ -90,6 +97,7 @@ def require_csrf(request: Request, supplied_token: str | None) -> None:
 
 
 @router.get("/csrf")
+# Enforce the request-level CSRF boundary before changing state or using privileged data.
 def csrf_token(request: Request) -> dict[str, str]:
     """Create or return the CSRF token needed by same-origin form requests."""
     return {"csrf_token": csrf_token_for(request)}
@@ -99,8 +107,10 @@ def csrf_token(request: Request) -> dict[str, str]:
 def login(
     payload: LoginInput,
     request: Request,
+    # Enforce the request-level CSRF boundary before changing state or using privileged data.
     x_csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
 ) -> dict[str, Any]:
+    """Handle the login operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     require_csrf(request, x_csrf_token)
     with database_session() as connection:
         row = connection.execute(
@@ -189,6 +199,8 @@ CurrentUser = Annotated[dict[str, Any], Depends(get_current_user)]
 
 @router.get("/me")
 def current_user(user: CurrentUser, request: Request) -> dict[str, Any]:
+    # Enforce the request-level CSRF boundary before changing state or using privileged data.
+    """Handle the current user operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     return {"user": _public_user(user), "csrf_token": csrf_token_for(request)}
 
 
@@ -196,8 +208,10 @@ def current_user(user: CurrentUser, request: Request) -> dict[str, Any]:
 def logout(
     request: Request,
     user: CurrentUser,
+    # Enforce the request-level CSRF boundary before changing state or using privileged data.
     x_csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
 ) -> Response:
+    """Handle the logout operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     require_csrf(request, x_csrf_token)
     correlation_id = getattr(request.state, "correlation_id", None)
     if not isinstance(correlation_id, UUID):

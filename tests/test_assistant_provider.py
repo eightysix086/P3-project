@@ -1,3 +1,10 @@
+"""Validate provider configuration and response adaptation without live network calls.
+
+Mocks and a local HTTP transport exercise the application provider module's model,
+timeout, retry, storage, output-bound, and opt-in validation while keeping external
+credentials and services out of the test process.
+"""
+
 import json
 import sys
 from types import SimpleNamespace

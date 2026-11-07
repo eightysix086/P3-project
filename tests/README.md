@@ -1,3 +1,5 @@
+<!-- This guide documents the isolated test setup, safety checks, and local runners. -->
+
 # Phase 1 test baseline
 
 These tests use only synthetic test records and a dedicated local PostgreSQL

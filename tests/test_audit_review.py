@@ -1,3 +1,5 @@
+"""Verify permission-gated, minimized, and audited access to audit review data."""
+
 from __future__ import annotations
 
 import pytest

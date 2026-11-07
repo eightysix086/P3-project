@@ -56,6 +56,7 @@ class StatusChange(BaseModel):
 
 
 def _read_scope(user: dict[str, Any]) -> tuple[str, list[Any]]:
+    """Internal helper for the read scope step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     if has_permission(user, TICKET_READ_ALL):
         return "TRUE", []
     user_id = user["user_id_value"]
@@ -78,7 +79,9 @@ def _read_scope(user: dict[str, Any]) -> tuple[str, list[Any]]:
 
 
 def _ticket_select(connection: Any, ticket_id: UUID, user: dict[str, Any]) -> dict[str, Any] | None:
+    """Internal helper for the ticket select step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     scope, parameters = _read_scope(user)
+    # Use the server-side database here so authorization and response data follow the persisted state.
     return connection.execute(
         f"""
         SELECT t.ticket_id, t.ticket_number, t.subject, t.description,
@@ -93,6 +96,7 @@ def _ticket_select(connection: Any, ticket_id: UUID, user: dict[str, Any]) -> di
 
 
 def _ticket_comment_scope(connection: Any, ticket_id: UUID, user: dict[str, Any]) -> bool:
+    """Internal helper for the ticket comment scope step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     user_id = user["user_id_value"]
     scopes: list[str] = []
     parameters: list[Any] = []
@@ -109,6 +113,7 @@ def _ticket_comment_scope(connection: Any, ticket_id: UUID, user: dict[str, Any]
         parameters.append(user_id)
     if not scopes:
         require_permission(user, TICKET_COMMENT_OWN)
+    # Use the server-side database here so authorization and response data follow the persisted state.
     row = connection.execute(
         f"SELECT 1 FROM tickets AS t WHERE t.ticket_id = %s AND ({' OR '.join(scopes)})",
         [ticket_id, *parameters],
@@ -117,10 +122,13 @@ def _ticket_comment_scope(connection: Any, ticket_id: UUID, user: dict[str, Any]
 
 
 def _ticket_response(row: dict[str, Any]) -> dict[str, Any]:
+    """Internal helper for the ticket response step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     return {**row, "allowed_status_transitions": []}
 
 
+# Enforce the request-level CSRF boundary before changing state or using privileged data.
 def _ensure_csrf(request: Request, x_csrf_token: str | None) -> None:
+    """Internal helper for the ensure csrf step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     require_csrf(request, x_csrf_token)
 
 
@@ -129,8 +137,10 @@ def create_ticket(
     payload: TicketCreate,
     request: Request,
     user: CurrentUser,
+    # Enforce the request-level CSRF boundary before changing state or using privileged data.
     x_csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
 ) -> dict[str, Any]:
+    """Handle the create ticket operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     require_permission(user, TICKET_CREATE_OWN)
     _ensure_csrf(request, x_csrf_token)
     ticket_id = uuid4()
@@ -161,8 +171,10 @@ def create_ticket(
 
 @router.get("")
 def list_tickets(user: CurrentUser) -> dict[str, list[dict[str, Any]]]:
+    """Handle the list tickets operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     scope, parameters = _read_scope(user)
     with database_session() as connection:
+        # Use the server-side database here so authorization and response data follow the persisted state.
         rows = connection.execute(
             f"""
             SELECT t.ticket_id, t.ticket_number, t.subject, t.priority, t.status,
@@ -179,10 +191,12 @@ def list_tickets(user: CurrentUser) -> dict[str, list[dict[str, Any]]]:
 
 @router.get("/{ticket_id}")
 def get_ticket(ticket_id: UUID, user: CurrentUser) -> dict[str, Any]:
+    """Handle the get ticket operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     with database_session() as connection:
         ticket = _ticket_select(connection, ticket_id, user)
         if not ticket:
             raise HTTPException(status_code=404, detail="Ticket not found.")
+        # Use the server-side database here so authorization and response data follow the persisted state.
         comments = connection.execute(
             """
             SELECT c.comment_id, c.body, c.created_at, u.display_name AS author_name
@@ -202,8 +216,10 @@ def add_comment(
     payload: CommentCreate,
     request: Request,
     user: CurrentUser,
+    # Enforce the request-level CSRF boundary before changing state or using privileged data.
     x_csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
 ) -> dict[str, Any]:
+    """Handle the add comment operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     _ensure_csrf(request, x_csrf_token)
     with database_session() as connection:
         if not _ticket_comment_scope(connection, ticket_id, user):
@@ -235,8 +251,10 @@ def change_status(
     _payload: StatusChange,
     request: Request,
     _user: CurrentUser,
+    # Enforce the request-level CSRF boundary before changing state or using privileged data.
     x_csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
 ) -> None:
+    """Handle the change status operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     _ensure_csrf(request, x_csrf_token)
     raise HTTPException(
         status_code=status.HTTP_409_CONFLICT,

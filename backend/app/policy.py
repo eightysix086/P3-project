@@ -32,6 +32,7 @@ def has_permission(user: dict[str, Any], permission: str) -> bool:
 
 def require_permission(user: dict[str, Any], permission: str) -> None:
     """Reject a protected operation unless the current user has its grant."""
+    # Fail closed when the database-resolved permission set does not include the requested grant.
     if not has_permission(user, permission):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

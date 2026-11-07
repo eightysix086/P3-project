@@ -1,3 +1,10 @@
+"""Check retrieval audit events, minimized fields, and fail-closed audit writes.
+
+Synthetic HTTP requests are paired with direct assertions on PostgreSQL audit rows
+to verify successful, empty, and failed operations record safe metadata without
+persisting query content or exposing an audit-read route.
+"""
+
 from __future__ import annotations
 
 import logging

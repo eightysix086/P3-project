@@ -1,3 +1,10 @@
+"""Verify state-changing routes require valid CSRF tokens and preserve ownership.
+
+Synthetic users submit requests through the FastAPI client; assertions cover accepted
+same-session tokens, rejected missing or forged tokens, and the resulting safe
+database and audit behavior.
+"""
+
 from __future__ import annotations
 
 import pytest

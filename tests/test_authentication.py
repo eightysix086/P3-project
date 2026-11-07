@@ -1,3 +1,10 @@
+"""Exercise authentication, session loading, logout, and fail-closed identity rules.
+
+Requests use the application's test client and synthetic users to assert protected
+routes reject anonymous or inactive callers and cannot accept client-controlled
+permission or role overrides.
+"""
+
 from __future__ import annotations
 
 from uuid import uuid4

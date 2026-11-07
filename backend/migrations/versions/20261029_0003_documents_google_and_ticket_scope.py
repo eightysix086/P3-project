@@ -44,6 +44,7 @@ PERMISSIONS = (
 
 
 def upgrade() -> None:
+    """Apply this migration revision, creating the schema objects described by the SQL operations below."""
     permission_table = sa.table(
         "permissions",
         sa.column("permission_id", uuid_type),
@@ -51,6 +52,7 @@ def upgrade() -> None:
         sa.column("description", sa.Text()),
     )
     for permission_id, permission_key, description in PERMISSIONS:
+        # Apply the schema change in Alembic order so this revision remains reversible.
         op.execute(
             sa.text(
                 """INSERT INTO permissions (permission_id, permission_key, description)
@@ -156,6 +158,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Reverse this migration revision in dependency-safe order, removing only the objects introduced here."""
     bind = op.get_bind()
     connections = bind.execute(sa.text("SELECT count(*) FROM google_connections")).scalar_one()
     selections = bind.execute(sa.text("SELECT count(*) FROM google_drive_selections")).scalar_one()
@@ -166,6 +169,7 @@ def downgrade() -> None:
             "Preserve them by keeping this revision applied."
         )
 
+    # Apply the schema change in Alembic order so this revision remains reversible.
     op.drop_index("ix_google_drive_selections_owner", table_name="google_drive_selections")
     op.drop_table("google_drive_selections")
     op.drop_index("ix_google_connections_google_subject", table_name="google_connections")

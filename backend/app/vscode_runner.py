@@ -10,10 +10,12 @@ SESSION_SECRET_PATH = Path(__file__).resolve().parents[2] / "p3-session-secret.l
 
 
 def _usable_secret(value: str) -> bool:
+    """Internal helper for the usable secret step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     return len(value) >= 32 and "replace_with" not in value.lower()
 
 
 def _read_local_secret() -> str | None:
+    """Internal helper for the read local secret step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     try:
         info = SESSION_SECRET_PATH.lstat()
     except FileNotFoundError:
@@ -29,6 +31,7 @@ def _read_local_secret() -> str | None:
 
 
 def _local_session_secret() -> str:
+    """Internal helper for the local session secret step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     configured = os.environ.get("SESSION_SECRET", "")
     if _usable_secret(configured):
         return configured
@@ -37,6 +40,7 @@ def _local_session_secret() -> str:
     if existing:
         return existing
 
+    # Generate this credential with a cryptographically secure source before returning or storing it.
     generated = secrets.token_hex(32)
     try:
         descriptor = os.open(
@@ -58,6 +62,7 @@ def _local_session_secret() -> str:
 
 
 def main() -> None:
+    """Run this module as a command-line entry point using the local configuration and validation rules below."""
     os.environ["SESSION_SECRET"] = _local_session_secret()
 
     import uvicorn

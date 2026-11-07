@@ -65,6 +65,7 @@ class GoogleFileSelection(BaseModel):
 
 
 def _oauth_settings() -> tuple[str, str] | None:
+    """Internal helper for the oauth settings step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     client_id = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
     client_secret = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
     if not client_id or not client_secret:
@@ -73,6 +74,7 @@ def _oauth_settings() -> tuple[str, str] | None:
 
 
 def _picker_settings() -> tuple[str, str] | None:
+    """Internal helper for the picker settings step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     api_key = os.environ.get("GOOGLE_PICKER_API_KEY", "").strip()
     project_number = os.environ.get("GOOGLE_PROJECT_NUMBER", "").strip()
     if not api_key or not project_number:
@@ -80,7 +82,9 @@ def _picker_settings() -> tuple[str, str] | None:
     return api_key, project_number
 
 
+# Protect integration credentials at this boundary rather than exposing plaintext tokens to callers.
 def _token_cipher(user_id: UUID) -> AESGCM:
+    """Internal helper for the token cipher step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     session_secret = os.environ.get("SESSION_SECRET", "")
     if len(session_secret) < 32:
         raise RuntimeError("The configured local session key is not usable.")
@@ -92,13 +96,17 @@ def _token_cipher(user_id: UUID) -> AESGCM:
     return AESGCM(key)
 
 
+# Protect integration credentials at this boundary rather than exposing plaintext tokens to callers.
 def _encrypt_tokens(user_id: UUID, tokens: dict[str, Any]) -> bytes:
+    """Internal helper for the encrypt tokens step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     nonce = secrets.token_bytes(12)
     plaintext = json.dumps(tokens, separators=(",", ":")).encode("utf-8")
     return nonce + _token_cipher(user_id).encrypt(nonce, plaintext, user_id.bytes)
 
 
+# Protect integration credentials at this boundary rather than exposing plaintext tokens to callers.
 def _decrypt_tokens(user_id: UUID, ciphertext: bytes) -> dict[str, Any]:
+    """Internal helper for the decrypt tokens step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     try:
         nonce, encrypted = ciphertext[:12], ciphertext[12:]
         plaintext = _token_cipher(user_id).decrypt(nonce, encrypted, user_id.bytes)
@@ -114,6 +122,7 @@ def _decrypt_tokens(user_id: UUID, ciphertext: bytes) -> dict[str, Any]:
 
 
 def _google_request(url: str, *, method: str = "GET", headers: dict[str, str] | None = None, body: bytes | None = None) -> bytes:
+    """Internal helper for the google request step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     request = URLRequest(url, data=body, method=method, headers=headers or {})
     try:
         with urlopen(request, timeout=15) as response:
@@ -127,6 +136,7 @@ def _google_request(url: str, *, method: str = "GET", headers: dict[str, str] | 
 
 
 def _google_json(url: str, access_token: str) -> dict[str, Any]:
+    """Internal helper for the google json step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     try:
         content = _google_request(
             url,
@@ -143,6 +153,7 @@ def _google_json(url: str, access_token: str) -> dict[str, Any]:
 
 
 def _form_post(url: str, fields: dict[str, str]) -> dict[str, Any]:
+    """Internal helper for the form post step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     try:
         content = _google_request(
             url,
@@ -159,7 +170,9 @@ def _form_post(url: str, fields: dict[str, str]) -> dict[str, Any]:
 
 
 def _connection(user_id: UUID) -> dict[str, Any] | None:
+    """Internal helper for the connection step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     with database_session() as connection:
+        # Use the server-side database here so authorization and response data follow the persisted state.
         return connection.execute(
             """SELECT user_id, google_subject, google_email, token_ciphertext
                FROM google_connections WHERE user_id = %s""",
@@ -168,7 +181,9 @@ def _connection(user_id: UUID) -> dict[str, Any] | None:
 
 
 def _save_tokens(user_id: UUID, subject: str, email: str | None, tokens: dict[str, Any]) -> None:
+    """Internal helper for the save tokens step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     with database_session() as connection:
+        # Use the server-side database here so authorization and response data follow the persisted state.
         connection.execute(
             """INSERT INTO google_connections (
                    user_id, google_subject, google_email, token_ciphertext, updated_at)
@@ -183,9 +198,11 @@ def _save_tokens(user_id: UUID, subject: str, email: str | None, tokens: dict[st
 
 
 def _fresh_access_token(user_id: UUID) -> tuple[str, int]:
+    """Internal helper for the fresh access token step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     row = _connection(user_id)
     if not row:
         raise HTTPException(status_code=409, detail="Connect a Google account first.")
+    # Protect integration credentials at this boundary rather than exposing plaintext tokens to callers.
     tokens = _decrypt_tokens(user_id, row["token_ciphertext"])
     expires_at = float(tokens.get("expires_at", 0))
     access_token = tokens.get("access_token")
@@ -231,6 +248,7 @@ def _fresh_picker_access_token(user_id: UUID) -> tuple[str, int]:
     row = _connection(user_id)
     if not row:
         raise HTTPException(status_code=409, detail="Connect a Google account first.")
+    # Protect integration credentials at this boundary rather than exposing plaintext tokens to callers.
     tokens = _decrypt_tokens(user_id, row["token_ciphertext"])
     refresh_token = tokens.get("refresh_token")
     settings = _oauth_settings()
@@ -294,6 +312,7 @@ def _revoke_refresh_token(refresh_token: str) -> bool:
 
 
 def _safe_google_failure(error: Exception) -> HTTPException:
+    """Internal helper for the safe google failure step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     if isinstance(error, GoogleAuthorizationError):
         return HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -307,6 +326,7 @@ def _safe_google_failure(error: Exception) -> HTTPException:
 
 @router.get("/status")
 def google_status(user: CurrentUser) -> dict[str, Any]:
+    """Handle the google status operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     row = _connection(user["user_id_value"])
     picker = _picker_settings()
     payload: dict[str, Any] = {
@@ -323,9 +343,11 @@ def google_status(user: CurrentUser) -> dict[str, Any]:
 
 @router.get("/oauth/start")
 def start_google_oauth(request: Request, user: CurrentUser) -> RedirectResponse:
+    """Handle the start google oauth operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     settings = _oauth_settings()
     if not settings:
         raise HTTPException(status_code=503, detail="Google OAuth is not configured for this app.")
+    # Generate this credential with a cryptographically secure source before returning or storing it.
     state = secrets.token_urlsafe(36)
     request.session["google_oauth_state"] = {
         "state": state,
@@ -356,6 +378,7 @@ def google_oauth_callback(
     state: str | None = None,
     error: str | None = None,
 ) -> RedirectResponse:
+    """Handle the google oauth callback operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     stored = request.session.pop("google_oauth_state", None)
     safe_redirect = "/?google=error#calendar"
     if not isinstance(stored, dict) or not isinstance(state, str):
@@ -407,6 +430,7 @@ def google_oauth_callback(
         old = _connection(user["user_id_value"])
         refresh_token = token_result.get("refresh_token")
         if not isinstance(refresh_token, str) and old:
+            # Protect integration credentials at this boundary rather than exposing plaintext tokens to callers.
             old_tokens = _decrypt_tokens(user["user_id_value"], old["token_ciphertext"])
             refresh_token = old_tokens.get("refresh_token")
         if not isinstance(refresh_token, str):
@@ -424,8 +448,10 @@ def google_oauth_callback(
 def disconnect_google(
     request: Request,
     user: CurrentUser,
+    # Enforce the request-level CSRF boundary before changing state or using privileged data.
     x_csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
 ) -> dict[str, bool]:
+    """Handle the disconnect google operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     require_csrf(request, x_csrf_token)
     row = _connection(user["user_id_value"])
     access_revoked = False
@@ -453,8 +479,10 @@ def disconnect_google(
 def google_picker_token(
     request: Request,
     user: CurrentUser,
+    # Enforce the request-level CSRF boundary before changing state or using privileged data.
     x_csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
 ) -> dict[str, Any]:
+    """Handle the google picker token operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     require_csrf(request, x_csrf_token)
     require_permission(user, DOCUMENT_READ_ROLE)
     if not _picker_settings():
@@ -469,6 +497,7 @@ def calendar_events(
     time_min: datetime = Query(alias="timeMin"),
     time_max: datetime = Query(alias="timeMax"),
 ) -> dict[str, list[dict[str, Any]]]:
+    """Handle the calendar events operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     if time_min.tzinfo is None or time_max.tzinfo is None or time_min >= time_max:
         raise HTTPException(status_code=422, detail="A valid calendar date range is required.")
     if time_max - time_min > timedelta(days=93):
@@ -512,8 +541,10 @@ def calendar_events(
 
 @router.get("/drive/files")
 def list_selected_drive_files(user: CurrentUser) -> dict[str, list[dict[str, Any]]]:
+    """Handle the list selected drive files operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     require_permission(user, DOCUMENT_READ_ROLE)
     with database_session() as connection:
+        # Use the server-side database here so authorization and response data follow the persisted state.
         rows = connection.execute(
             """SELECT file_id, name, mime_type, modified_time, created_at
                FROM google_drive_selections WHERE owner_user_id = %s
@@ -539,8 +570,10 @@ def select_drive_file(
     payload: GoogleFileSelection,
     request: Request,
     user: CurrentUser,
+    # Enforce the request-level CSRF boundary before changing state or using privileged data.
     x_csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
 ) -> dict[str, str]:
+    """Handle the select drive file operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     require_csrf(request, x_csrf_token)
     require_permission(user, DOCUMENT_READ_ROLE)
     access_token, _ = _fresh_access_token(user["user_id_value"])
@@ -573,10 +606,12 @@ def select_drive_file(
 
 @router.get("/drive/files/{file_id}")
 def get_selected_drive_file(file_id: str, user: CurrentUser) -> dict[str, str]:
+    """Handle the get selected drive file operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     require_permission(user, DOCUMENT_READ_ROLE)
     if not FILE_ID_PATTERN.fullmatch(file_id):
         raise HTTPException(status_code=404, detail="Document not found.")
     with database_session() as connection:
+        # Use the server-side database here so authorization and response data follow the persisted state.
         selected = connection.execute(
             """SELECT name FROM google_drive_selections
                WHERE owner_user_id = %s AND file_id = %s""",

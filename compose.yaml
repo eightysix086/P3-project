@@ -1,3 +1,6 @@
+# Optional Docker Compose deployment for a local PostgreSQL database and the
+# FastAPI backend. Secrets are interpolated from the developer's ignored .env;
+# this file does not create application tables, which remain Alembic's job.
 services:
   db:
     image: pgvector/pgvector:0.8.7-pg16

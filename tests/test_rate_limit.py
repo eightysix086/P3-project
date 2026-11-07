@@ -1,3 +1,9 @@
+"""Verify assistant rate limits are shared per user and reset at the window boundary.
+
+The test calls the application limiter with a synthetic identity and checks both
+boolean decisions and persisted counters, including concurrent callers.
+"""
+
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest

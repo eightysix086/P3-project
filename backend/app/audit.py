@@ -61,6 +61,7 @@ def append_retrieval_event(
 ) -> UUID:
     """Insert one minimized event. There are intentionally no update/delete helpers."""
     event_id = uuid4()
+    # Use the server-side database here so authorization and response data follow the persisted state.
     connection.execute(
         """
         INSERT INTO security_audit_events (

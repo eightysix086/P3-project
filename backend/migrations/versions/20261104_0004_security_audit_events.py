@@ -19,6 +19,8 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    """Apply this migration revision, creating the schema objects described by the SQL operations below."""
+    # Apply the schema change in Alembic order so this revision remains reversible.
     op.create_table(
         "security_audit_events",
         sa.Column("event_id", postgresql.UUID(as_uuid=True), primary_key=True),
@@ -83,12 +85,14 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Reverse this migration revision in dependency-safe order, removing only the objects introduced here."""
     bind = op.get_bind()
     event_count = bind.execute(sa.text("SELECT count(*) FROM security_audit_events")).scalar_one()
     if event_count:
         raise RuntimeError(
             "Security audit events exist. Preserve them by keeping this revision applied."
         )
+    # Apply the schema change in Alembic order so this revision remains reversible.
     op.drop_index("ix_security_audit_events_created", table_name="security_audit_events")
     op.drop_index("ix_security_audit_events_actor_created", table_name="security_audit_events")
     op.drop_index("ix_security_audit_events_correlation", table_name="security_audit_events")
