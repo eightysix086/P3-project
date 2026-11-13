@@ -50,8 +50,9 @@ not send requests to OpenAI even if an API key exists in the parent process.
 All assistant database fixtures still use only `p3_test`.
 
 `tests/test_google.py` uses mocks to verify OAuth callback rejection for
-mismatched, expired, cross-user, and replayed state. It does not contact Google
-and does not establish that the live Google integration works.
+mismatched, expired, cross-user, and replayed state, plus token saving from
+mocked successful responses. It does not contact Google and does not establish
+that the live Google integration works.
 
 To run only the frontend source-sink regression checks without PostgreSQL:
 

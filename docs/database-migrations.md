@@ -123,11 +123,11 @@ rate-limit records remain.
 
 The isolated `p3_test` database was migrated to revision `20261105_0007`.
 The full test suite was rerun on 2026-11-13 and reported
-**139 passed, 0 failed, 3 skipped**.
+**142 passed, 0 failed, 3 skipped**.
 The skipped tests were in `tests/test_browser_interactions.py` because
 Chrome/Edge was not configured. This run does not verify those browser
-interactions. It includes mocked OAuth callback state-mismatch and replay
-tests; no live Google requests were made.
+interactions. It includes five mocked OAuth callback tests covering state
+rejection and token storage; no live Google requests were made.
 
 ## Inspect and apply from VS Code
 

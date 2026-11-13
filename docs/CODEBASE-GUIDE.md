@@ -278,7 +278,8 @@ ticket/document scope, accounts, approvals, audit review, rate limits,
 assistant/provider behavior, frontend escaping, and browser interactions.
 `tests/test_google.py` mocks Google OAuth callback interactions to verify
 mismatched, expired, cross-user, and replayed state are rejected before Google
-requests. These tests do not verify the live Google integration. Tests force
+requests, and that mocked successful responses result in encrypted token
+storage. These tests do not verify the live Google integration. Tests force
 live assistant calls off and use a fake provider where needed.
 
 ## 14. Known boundaries

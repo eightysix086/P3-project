@@ -7,10 +7,11 @@ configured. No AI model or AI action is involved.
 ## Verification status
 
 Automated tests use mocks to verify that OAuth callbacks with mismatched,
-expired, cross-user, or replayed state are rejected; they do not contact
-Google. Successful OAuth exchange, token refresh/revocation, Calendar access,
-Picker, Drive document retrieval, and account isolation have not been verified
-end to end against a live Google account.
+expired, cross-user, or replayed state are rejected, and that mocked successful
+responses result in encrypted token storage; they do not contact Google.
+Successful OAuth exchange, token refresh/revocation, Calendar access, Picker,
+Drive document retrieval, and account isolation have not been verified end to
+end against a live Google account.
 
 ## Configure a Google Cloud project
 

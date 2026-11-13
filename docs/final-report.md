@@ -90,15 +90,16 @@ provide a browser and treat a skip as a readiness gap.
 The full test suite was rerun against the isolated `p3_test` database on
 2026-11-13. It reported:
 
-- **139 passed, 0 failed, 3 skipped**
+- **142 passed, 0 failed, 3 skipped**
 - The skipped tests were in `tests/test_browser_interactions.py` because
   Chrome/Edge was not configured.
 - The run emitted 11 Starlette deprecation warnings.
 
-This result includes two mocked OAuth callback security tests in
-`tests/test_google.py`: mismatched state rejection and single-use state
-replay rejection. These tests do not make Google requests and do not verify
-the live Google integration. The 2026-11-05 result above remains historical.
+This result includes five mocked OAuth callback tests in
+`tests/test_google.py`: mismatched, expired, cross-user, and replayed state
+rejection, plus token storage from mocked successful responses. These tests do
+not make Google requests and do not verify the live Google integration. The
+2026-11-05 result above remains historical.
 This latest run does not verify the skipped browser interactions or establish
 live OpenAI behavior.
 
