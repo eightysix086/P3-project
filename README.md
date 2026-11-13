@@ -25,10 +25,20 @@ to the internet.
    `..\.venv\Scripts\python.exe -m pip install -r requirements.txt` from
    `backend` (use `../.venv/bin/python -m pip install -r requirements.txt` on
    macOS/Linux).
-3. Install/start local PostgreSQL and configure it to listen on `127.0.0.1:5433`.
-   In that local server, create a least-privilege login role and an empty
-   database named `p3_dev` owned by the role. Do not reuse a production role or
-   database. Copy `.env.example` to the ignored `.env`; set `POSTGRES_USER` and
+3. Install/start local PostgreSQL and configure it to listen only on
+   `127.0.0.1:5433`. In pgAdmin, connect to that local server as its database
+   administrator. If `p3_dev` does not already exist, run the following as
+   separate statements, replacing the placeholder with a unique local password:
+
+   ```sql
+   CREATE ROLE p3_dev LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '<unique-local-password>';
+   CREATE DATABASE p3_dev OWNER p3_dev;
+   ```
+
+   Run each statement only when its target is absent. If the role or database
+   already exists, inspect it and preserve it; do not reset an existing
+   password. Do not reuse a production role or database. Copy `.env.example`
+   to the ignored `.env`; set `POSTGRES_USER` and
    `POSTGRES_PASSWORD` to that local role, keep `POSTGRES_DB=p3_dev`,
    `DATABASE_HOST=127.0.0.1`, `DATABASE_PORT=5433`, and replace the local
    `SESSION_SECRET` placeholder with a random value of at least 32 characters.

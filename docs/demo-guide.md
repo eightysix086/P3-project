@@ -51,6 +51,7 @@ does not require `pgvector`.
    [demo-accounts.md](demo-accounts.md) and submit **Sign in**. The normal
    password authentication flow runs; the browser cannot set the account role.
 5. Log out before selecting another account.
+
 ## Demonstrate each role
 
 - **Employee (`employee.demo`):** view and comment only on tickets owned by
