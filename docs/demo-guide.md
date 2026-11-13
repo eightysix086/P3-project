@@ -1,7 +1,6 @@
 ﻿# P3 Local Demonstration Guide
 
-Run the P3 demo locally with synthetic identities and data only. Each project
-member has a separate database; GitHub does not synchronize database rows.
+Run the P3 demo locally with synthetic identities and data only. Each project member has a separate database; GitHub does not synchronize database rows.
 
 ## Prerequisites
 

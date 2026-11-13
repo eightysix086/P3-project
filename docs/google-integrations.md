@@ -4,6 +4,14 @@ The Google integration is optional. The app does not simulate a connection: if
 OAuth credentials are absent, Calendar and Documents show that Google is not
 configured. No AI model or AI action is involved.
 
+## Verification status
+
+Automated tests cover rejection of OAuth callbacks with a mismatched or
+replayed state value using mocks; they do not contact Google. Successful OAuth
+exchange, token refresh/revocation, Calendar access, Picker, Drive document
+retrieval, and account isolation have not been verified end to end against a
+live Google account.
+
 ## Configure a Google Cloud project
 
 1. In Google Cloud Console, create or select a local demo project.

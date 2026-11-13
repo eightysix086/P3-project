@@ -2,6 +2,19 @@
 
 **Status:** Preparation only. No live API call has been made and the assistant remains disabled by default. On 2026-11-05, the final full mock-provider/security/browser suite passed: 125 passed, 0 failed, 0 skipped, with 11 Starlette deprecation warnings. `OPENAI_API_KEY` was unset in the process environment. Use synthetic project data only.
 
+## Latest automated verification — 2026-11-13
+
+The full test suite was rerun against the isolated `p3_test` database and
+reported **139 passed, 0 failed, 3 skipped**. The skipped tests were in
+`tests/test_browser_interactions.py` because Chrome/Edge was not configured.
+The run included mocked Google OAuth callback state-mismatch and replay
+tests; no live Google requests were made.
+
+The 125-pass result dated 2026-11-05 in the status paragraph above remains
+historical and is preserved as the earlier verification result. This latest
+automated run does not verify the skipped browser interactions or establish
+live OpenAI behavior; it is not a live API evaluation.
+
 ## Verified integration
 
 `backend/app/assistant_provider.py` uses the official OpenAI Python SDK Responses API (`client.responses.create`). The default is `gpt-6.1-sol`, overridable with `OPENAI_MODEL`. Model syntax is validated, but the application cannot determine whether the model is enabled for a particular API organization without an API request. OpenAI public documentation confirms the model and its Responses/function-calling support; it does not prove account access, quota, or billing setup.

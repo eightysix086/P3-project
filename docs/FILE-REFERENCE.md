@@ -75,6 +75,7 @@ compiled output, and private local credential files are intentionally omitted.
 | `tests/test_authentication.py`, `test_csrf_validation.py` | Login, sessions, password behavior, CSRF, and fail-closed errors. |
 | `tests/test_ticket_authorization.py`, `test_document_authorization.py`, `test_authorized_retrieval.py` | Owner/assignee/role ACLs and retrieval filtering. |
 | `tests/test_assistant.py`, `test_assistant_provider.py`, `test_rate_limit.py` | Assistant validation, tool restrictions, provider isolation, budgets, and limits. |
+| `tests/test_google.py` | Mocked Google OAuth callback state-mismatch and replay rejection; does not test live Google APIs. |
 | `tests/test_access_approvals.py`, `test_audit_review.py`, `test_audit_logging.py` | Human approval lifecycle, audit minimization, and correlation events. |
 | `tests/test_account_administration.py`, `test_demo_account_setup.py` | Synthetic account provisioning and administrator policy. |
 | `tests/test_frontend_security.py`, `test_browser_interactions.py` | Escaping, browser flow, and visible behavior. |
@@ -91,7 +92,10 @@ and `demo-accounts.md` explain setup/data; `authentication-and-tickets.md`,
 `database-migrations.md`, `google-integrations.md`, and `phase3-llm-assistant.md`
 describe implemented behavior; `REQUIREMENTS-THREAT-MODEL.md`,
 `security-baseline.md`, and `owasp-agentic-security-review.md` explain risks;
-the phase reports and `final-report.md` preserve project evidence. The
+`future_improvements.md` records deferred work; the phase reports and
+`final-report.md` preserve project evidence. The RBAC verification checklist
+is maintained as a DOCX document in the project Google Drive, not in this
+repository.
 `docs/reference/` files are external/course reference material, not executable
 application code.
 

@@ -49,6 +49,10 @@ integration tests use mock providers and a local mock HTTP transport; they do
 not send requests to OpenAI even if an API key exists in the parent process.
 All assistant database fixtures still use only `p3_test`.
 
+`tests/test_google.py` uses mocks for OAuth callback state-mismatch and replay
+checks. It does not contact Google and does not establish that the live Google
+integration works.
+
 To run only the frontend source-sink regression checks without PostgreSQL:
 
 ```powershell

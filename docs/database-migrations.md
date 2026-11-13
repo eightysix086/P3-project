@@ -111,6 +111,24 @@ table. Password hashes live with user records because this milestone uses
 local synthetic passwords rather than an external identity provider. No
 pgvector extension, vector column, or RAG schema is added.
 
+## Revision `20261105_0007`
+
+This revision adds `assistant_rate_limit_windows`, which stores per-user
+assistant rate-limit state shared by application processes using the same
+database. The user ID is the primary key and references `users`; the request
+count is constrained to 1–6. Its downgrade refuses to drop the table while
+rate-limit records remain.
+
+### Latest verification — 2026-11-13
+
+The isolated `p3_test` database was migrated to revision `20261105_0007`.
+The full test suite was rerun on 2026-11-13 and reported
+**139 passed, 0 failed, 3 skipped**.
+The skipped tests were in `tests/test_browser_interactions.py` because
+Chrome/Edge was not configured. This run does not verify those browser
+interactions. It includes mocked OAuth callback state-mismatch and replay
+tests; no live Google requests were made.
+
 ## Inspect and apply from VS Code
 
 P3 requires PostgreSQL; SQLite is not supported. For a no-Docker workflow,
@@ -143,4 +161,3 @@ existing passwords, roles, or active states. If an existing account differs
 from the approved definition, the command refuses before changing any
 account. A prior `approver.demo` user is preserved but not recreated or
 featured.
-

@@ -85,6 +85,23 @@ The browser tests require the Playwright development dependency and local
 Chrome/Edge. They skip when no browser executable is available; CI should
 provide a browser and treat a skip as a readiness gap.
 
+### Latest verification — 2026-11-13
+
+The full test suite was rerun against the isolated `p3_test` database on
+2026-11-13. It reported:
+
+- **139 passed, 0 failed, 3 skipped**
+- The skipped tests were in `tests/test_browser_interactions.py` because
+  Chrome/Edge was not configured.
+- The run emitted 11 Starlette deprecation warnings.
+
+This result includes two mocked OAuth callback security tests in
+`tests/test_google.py`: mismatched state rejection and single-use state
+replay rejection. These tests do not make Google requests and do not verify
+the live Google integration. The 2026-11-05 result above remains historical.
+This latest run does not verify the skipped browser interactions or establish
+live OpenAI behavior.
+
 ## Findings and limitations
 
 - **Audit database integrity:** Inspection of the configured `p3_test` role
@@ -95,6 +112,9 @@ provide a browser and treat a skip as a readiness gap.
 - **Rate limiting:** Fixed-window burst behavior and lack of provider spend
   controls remain. A rolling-window/token-bucket policy and provider-side
   budget controls are future operational decisions.
+- **Login protection:** Login attempts are not rate-limited and no lockout
+  mechanism is implemented. This authentication improvement was deferred due
+  to regression risk; see [Future Improvements](future_improvements.md).
 - **OWASP coverage:** ASI01, ASI06, ASI08, and ASI09 have partial evidence;
   ASI04 supply-chain controls are weak; ASI07 is outside the current single
   agent architecture; ASI05 and ASI10 have reduced exposure but lack

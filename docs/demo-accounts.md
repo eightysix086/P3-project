@@ -11,6 +11,7 @@ The repository remote is on GitHub. Its visibility could not be independently co
 | Ali | Michael (Support Demo) | `support.demo` | `support` | `rdb0A-IMWaq7xZt8MWJkI9Xjf02IMvuV` |
 
 The login page only fills the username. Enter the matching password above. The backend still authenticates each request and derives permissions from the local PostgreSQL role assignments; the browser does not select or set privileges.
+python -m app.inspect_local_database
 
 Each group member has a separate local database. GitHub synchronizes source files, not database rows. Run the documented local migration and account-seed commands on each machine.
 
