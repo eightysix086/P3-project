@@ -8,21 +8,22 @@ summarized in [Phase 3 implementation](./phase3-llm-assistant.md).
 This document records project requirements and threat scenarios. It does not
 claim that every listed feature is implemented or approved for the current
 phase. PostgreSQL with `pgvector` remains a possible future direction, not a
-requirement for the implemented read-only assistant; current retrieval uses
-authorized PostgreSQL text search.
+requirement for the current assistant; P3 documents use authorized PostgreSQL
+text retrieval and selected Google Docs use bounded title/lexical chunk
+retrieval on demand.
 
-## Current implementation status (2026-11-05)
+## Current implementation status (2026-11-14)
 
 The implementation now includes the existing authenticated ticket and
 role-scoped document system, Phase 1 automated security baseline, Phase 2
-authorized text retrieval and minimized audit writes, a stateless read-only
-assistant, and one restricted FR-07/FR-08 document-access request/approval
-workflow. A permission-gated FR-09 audit review route is also implemented.
-Ticket status changes remain disabled. The assistant is disabled for live
-provider calls by default. Current controls and verification results are
-recorded in [the final report](./final-report.md) and phase reports. The mock
-suite does not establish live provider availability, quality, or prompt
-injection resistance.
+authorized retrieval and minimized audit writes, a stateless assistant with
+selected-Doc retrieval and a confirmed Calendar event workflow, and one
+restricted FR-07/FR-08 document-access request/approval workflow. A
+permission-gated FR-09 audit review route is also implemented. Ticket status
+changes remain disabled. New installs keep provider calls and Google content
+disabled by default. Current controls and verification results are recorded in
+[the final report](./final-report.md) and phase reports. Local behavior checks
+do not establish live model quality or prompt-injection resistance.
 
 ## 1. Project scope
 
@@ -109,13 +110,18 @@ read and comment only on owned tickets; Support may read and comment only on
 tickets assigned to the authenticated Support account or explicitly
 designated to it; Administrators may read all tickets but cannot comment;
 status changes are disabled. The local demo also provides ten synthetic
-role-scoped documents and optional read-only Google Calendar and user-selected
-Google Docs access. A separate optional, read-only assistant now reuses the
-same ticket and document retrieval boundaries through four typed tools. It
-supports the existing roles without expanding permissions and is disabled by
-default pending explicit provider data-sharing and cost approval. Embeddings,
-vector search, access requests, human approvals, persistent memory, and all
-write-capable agent tools remain unimplemented.
+role-scoped documents and optional Google Calendar and user-selected Google
+Docs access. The assistant reuses ticket/document permission boundaries,
+retrieves selected Google Doc excerpts on demand, and can draft a calendar
+event when the user supplies clear timing. Event creation needs a distinct
+Google scope and an explicit confirmation click; P3 does not edit or delete
+events. New installations keep provider calls and Google content disabled by
+default. Drive selection uses a server-side chooser and the restricted
+`drive.readonly` scope; selection rows limit which Docs P3 opens, while Google's
+grant can read all Drive files. No OAuth access token is sent to browser
+JavaScript. Public release requires Google's restricted-scope verification and
+may require a security assessment. Persistent vector embeddings, long-term
+memory, ticket status changes, and arbitrary agent writes remain unimplemented.
 
 ## 3. Functional requirements
 

@@ -119,15 +119,50 @@ database. The user ID is the primary key and references `users`; the request
 count is constrained to 1–6. Its downgrade refuses to drop the table while
 rate-limit records remain.
 
+## Revision `20261113_0008`
+
+This additive revision adds nullable `google_subject` to
+`google_drive_selections` and extends the audit operation constraint for the
+assistant's Google read tools. It does not delete or rewrite selection rows or
+audit events. New file selections are bound to the connected Google identity;
+reads require the same identity to remain connected. Older selection rows are
+left unbound and are not returned by list/read operations until a safe new
+selection is made. The migration does not add credentials, prompts, document
+content, or OAuth tokens to the database.
+
+## Revision `20261113_0009`
+
+This additive revision adds `assistant.tool.search_google_docs` to the
+security-audit operation constraint. It does not change existing audit rows or
+Google selections. Its downgrade refuses to remove the operation key while
+search events exist.
+
+## Revision `20261114_0010`
+
+This additive revision expands the minimized security-audit operation
+constraint to include Calendar event-draft and confirmed event-creation
+records. It changes no audit rows and adds no event or conversation table.
+Its downgrade refuses to remove the new keys while Calendar action audit rows
+exist.
+
+The repository migration head is now `20261114_0010`. The existing local
+`p3_dev` database was inspected at revision `20261105_0007` on 2026-11-13. It
+contained four synthetic users, ten documents, no Google connections, and no
+Drive selections. Revisions `20261113_0008` and `20261113_0009` were applied
+to `p3_dev` additively. Revision `20261114_0010` was then applied to permit the
+new Calendar audit keys. No tables, users, documents, tickets, or audit events
+were reset. The isolated `p3_test` database remains at `20261105_0007`.
+
 ### Latest verification — 2026-11-13
 
-The isolated `p3_test` database was migrated to revision `20261105_0007`.
-The full test suite was rerun on 2026-11-13 and reported
+The full test suite was rerun on 2026-11-13, before the Google assistant code
+changes and migrations `20261113_0008`–`20261114_0010`, and reported
 **142 passed, 0 failed, 3 skipped**.
 The skipped tests were in `tests/test_browser_interactions.py` because
 Chrome/Edge was not configured. This run does not verify those browser
 interactions. It includes five mocked OAuth callback tests covering state
-rejection and token storage; no live Google requests were made.
+rejection and token storage; no live Google requests were made. It does not
+cover the current Google assistant changes.
 
 ## Inspect and apply from VS Code
 
@@ -143,12 +178,22 @@ and connect only to a loopback host and the `p3_dev` or `p3_test` database.
    existing database has a different owner.
 2. Select **P3: Inspect local database**. It prints the public
    table list and recorded Alembic revision without changing the database.
-3. Select **P3: Apply database migration** only when a development migration
-   is separately approved. It upgrades the configured local database through
+3. Select **P3: Apply database migration** when a development migration is
+   needed. It upgrades the configured local database through
    the latest revision. An empty database receives all current revisions; an
-   older database receives only missing additive revisions. The Phase 3 work
-   did not connect to or migrate `p3_dev`. If application tables exist without
-   an Alembic revision, stop and review the database before applying anything.
+   older database receives only missing additive revisions. This follow-up
+   applied `20261113_0008`–`0009` to `p3_dev`. If application tables exist
+   without an Alembic revision, stop and review the database before applying
+   anything.
+
+Revisions `20261113_0008`–`20261114_0010` are already applied to this
+workspace's `p3_dev`. For another local checkout, inspect its database before
+applying the additive revisions. Do not reset the database; prior Google
+selection rows are retained. This workspace does not have pytest or
+`tests/.env.test`, so the follow-up RAG and Calendar changes have not had a full
+automated test run here. Python compilation, JavaScript parsing, focused
+no-network behavior checks, and `git diff --check` passed. No live Calendar
+event write was made.
 
 Do not reset or drop an existing database to apply the additive revision.
 

@@ -1,8 +1,9 @@
-# Phase 3: LLM Integration and Read-only Assistant
+# Phase 3: Local Assistant, RAG, and Confirmed Calendar Actions
 
-**Status:** Implemented; complete Phase 1 and Phase 2/3 suite passed with 99
-tests passed, 0 failed, 0 skipped (10 existing Starlette deprecation warnings)
-in 33.30 seconds on 2026-11-04.
+**Status:** Local Ollama assistant and selected-Doc retrieval are implemented.
+Calendar event drafts require a user confirmation click before Google writes.
+The historical test run predates these latest changes; the isolated test
+database is not configured in this workspace.
 **Live provider calls:** Disabled by default; none were made during this phase.
 **Data:** Synthetic project content only. Keep live calls disabled until the
 provider data-sharing and cost configuration has explicit approval.
@@ -12,20 +13,25 @@ provider data-sharing and cost configuration has explicit approval.
 The existing FastAPI app remains the security boundary. The browser's
 `POST /assistant/ask` request carries one message and the existing CSRF token.
 FastAPI derives `CurrentUser` from the signed session and reloads permissions
-from PostgreSQL. The assistant normally sends the message to the configured
-provider with four retrieval function definitions. When the authenticated user
-explicitly requests access and includes exactly one document UUID, a fifth
-proposal-only function may be exposed. It creates a pending request and cannot
-grant access. The provider never receives the user ID, role, permission list,
-session cookie, CSRF token, database settings, or API key.
+from PostgreSQL. When a user asks about Google Docs, P3 checks the selected
+files bound to that user's current Google identity, ranks title/body chunks,
+and sends bounded excerpts to the model before synthesis. This live lexical
+RAG path avoids depending on the local model to select a Drive tool and does
+not persist a second document copy or embeddings index. When the user asks to
+schedule a meeting, a strict calendar draft tool prepares an event for the
+confirmation card. The provider never receives the user ID, role,
+permission list, session cookie, CSRF token, database settings, or API key.
 
 For each model function call, the backend validates the function name, JSON
 shape, UUID/query bounds, and tool-call budgets. It executes only the fixed
 allow-list through the shared Phase 2 retrieval service, which reuses ticket
 scope or document ACLs and writes retrieval audit events. Tool output contains
 only the already-bounded authorized API fields. The model has no database
-connection and cannot invoke SQL, shell, filesystem, web, Google, or write
-operations. The backend constructs source references from retrieved rows;
+connection and cannot invoke SQL, shell, filesystem, web, unrestricted network,
+ticket writes, or document writes. Calendar event creation is a separate
+server route called only after the user confirms the exact draft. Google
+access is limited to selected Docs and the connected primary Calendar. The
+backend constructs source references from retrieved rows;
 model-generated citations are not trusted.
 
 The loop permits at most three Responses API round trips and six total tool
@@ -43,10 +49,11 @@ approved or granted.
 
 ### `GET /assistant/status`
 
-Requires authentication and returns only whether the assistant is available:
+Requires authentication and returns whether the assistant is available plus
+user-specific Google tool availability, without exposing credentials:
 
 ```json
-{"available": false}
+{"available": false, "google_docs_available": false, "google_calendar_available": false}
 ```
 
 It does not reveal the configured key or account details.
@@ -68,7 +75,8 @@ responses have this shape:
   "answer": "The authorized ticket describes ...",
   "sources": [{"type": "ticket", "id": "...", "label": "P3-...: ..."}],
   "result_count": 1,
-  "action_requests": []
+  "action_requests": [],
+  "calendar_event_drafts": []
 }
 ```
 
@@ -89,38 +97,44 @@ when the model/provider reports a schema-valid call.
 | `search_authorized_documents` | `query`: string, 1–120 characters | Existing document role grant predicate in SQL before limit; at most five rows; 240-character excerpts. |
 | `get_authorized_document` | `document_id`: UUID string | Existing authorized document lookup; generic not-found response for unauthorized IDs; 240-character excerpt. |
 
-Direct IDs, malformed JSON, unknown tools, extra parameters, repeated call
-IDs, or excess calls are denied before tool execution. A request to use an
-excluded write tool receives a fixed read-only refusal. The authenticated
-user's identity is never selected by the model.
+Google Doc RAG is performed by the backend before model synthesis, using only
+selected files bound to the current Google identity. Calendar reads are
+limited to 93 days. The calendar draft tool prepares an event and checks for
+overlaps; it never writes to Google. A user confirmation calls the separate
+event-creation route, which supports idempotent retries and records a minimized
+audit event. Guest invitations require exact email addresses from the user's
+prompt and the same explicit confirmation.
+
+Malformed JSON, unknown tools, extra parameters, repeated call IDs, excess
+calls, and guessed invitee addresses are rejected before unsafe execution. The
+authenticated user's identity is never selected by the model.
 
 ## Provider and model choice
 
-The implementation uses the official OpenAI Python SDK and the Responses API.
-The default identifier `gpt-6.1-sol` is currently documented by OpenAI; its
-model page lists the Responses endpoint and function calling, and states that
-tool calling requires Responses. OpenAI describes Sol as near-Astra performance
-at lower cost, making it the recommended balance for the project's bounded
-tool orchestration. The official model page currently lists standard rates of
-$2 per million input tokens and $10 per million output tokens; these can change
-and no request was sent during implementation.
+The recommended local provider is Ollama with `qwen3.5:9b`. The runtime and
+model run on the P3 host; no model API key or per-token provider charge is
+needed. P3 calls Ollama's native loopback `/api/chat` endpoint. Qwen 3.5 can
+put its completion in a private reasoning field and leave visible answer text
+empty when thinking is enabled; P3 sets Ollama's documented top-level
+`think: false` option and uses only `message.content`. This also reduces time
+spent producing unused reasoning. Native tool calls remain supported. Local
+performance depends on available memory and hardware. The current development
+Mac has 16 GB unified memory, so the 9B quantized model is a reasonable starting
+point. The model artifact is approximately 6–8 GB; check the model license
+before wider commercial distribution.
 
-Other documented choices include `gpt-6.1-terra` at currently listed $1/$5
-per million input/output tokens, a faster/efficient trade-off; `gpt-6-luna`
-at $0.10/$0.50 for focused high-volume workloads; and `gpt-6-astra` at
-$10/$50 for the highest capability and price. All are documented with
-function calling support, but the application default remains `gpt-6.1-sol`.
-The model is configurable by environment variable; changing it requires a
-server restart and re-evaluation of the tool-calling tests.
+The optional OpenAI provider remains supported by the same provider contract.
+It uses the official Python SDK with the Responses API and defaults to
+`gpt-6.1-sol`; selecting it requires an API key and may create usage charges.
+Its call sets `store=False`, `max_output_tokens=600`, a 20-second timeout by
+default, and `max_retries=0`. The local provider uses the configured
+`OLLAMA_TIMEOUT_SECONDS` (120 seconds by default) and never falls back to
+OpenAI if Ollama is unavailable. Both providers use the same server-side
+retrieval and authorization loop.
 
-The SDK call sets `store=False`, `max_output_tokens=600`, a bounded timeout
-(20 seconds by default, accepted range 1–60), and `max_retries=0`. The SDK is
-loaded lazily so the FastAPI application starts when no key or package is
-available. The package range is `openai>=2.0,<3.0`.
-
-Official evidence: [GPT-6.1 Sol model details](https://developers.openai.com/api/docs/models/gpt-6.1-sol),
-[function calling with Responses](https://developers.openai.com/api/docs/guides/function-calling),
-[OpenAI Python SDK](https://developers.openai.com/api/reference/python).
+Official references: [Ollama thinking controls](https://github.com/ollama/ollama/blob/main/docs/capabilities/thinking.mdx),
+[Ollama native chat and tool calling](https://github.com/ollama/ollama/blob/main/docs/capabilities/tool-calling.mdx),
+[Qwen3.5 9B model and license](https://huggingface.co/Qwen/Qwen3.5-9B).
 
 ## Configuration and privacy boundary
 
@@ -129,31 +143,38 @@ Configuration is server-side only:
 | Variable | Default | Purpose |
 |---|---|---|
 | `ASSISTANT_LIVE_ENABLED` | `false` | Required explicit switch for live provider calls; prevents accidental requests/cost. |
+| `ASSISTANT_PROVIDER` | `ollama` | `ollama` for local inference; `openai` to explicitly select the paid cloud provider. |
+| `OLLAMA_BASE_URL` | `http://127.0.0.1:11434/v1` | Loopback-only local service URL. |
+| `OLLAMA_MODEL` | `qwen3.5:9b` | Model tag installed in Ollama. |
+| `OLLAMA_TIMEOUT_SECONDS` | `120` | Local inference timeout; accepted range 1–180. |
 | `OPENAI_API_KEY` | unset | Server-side API credential. Never place in browser configuration, test env, committed files, logs, or prompts. |
 | `OPENAI_MODEL` | `gpt-6.1-sol` | Model identifier. |
 | `OPENAI_TIMEOUT_SECONDS` | `20` | Provider request timeout; values outside 1–60 leave the provider unavailable. |
 
-When explicitly enabled, the provider receives the user's current message and
-the authorized ticket/document results requested by model tool calls. These
-may contain synthetic ticket subjects, ticket numbers, document titles, and
-bounded excerpts. No request is made just by starting the app or loading
-`/assistant/status`. Tests force `ASSISTANT_LIVE_ENABLED=false` and use a mock
-provider; no live API calls or API charges occurred.
+When Ollama is selected, the user's current message and bounded authorized
+retrieval results are sent only to the local Ollama process. Google Docs and
+Calendar tools have separate opt-in flags and require the authenticated user's
+Google connection. Google content remains excluded by default in new installs.
+When OpenAI is explicitly selected, the same prompt and retrieved excerpts
+leave the host and are sent to OpenAI; review its retention and billing terms
+before enabling that provider. No request is made just by starting the app or
+loading `/assistant/status`; the local status check sends no user content.
+Tests force `ASSISTANT_LIVE_ENABLED=false` and use a mock provider.
 
-`store=False` disables Responses application-state storage for this request,
-but does not mean zero provider retention. OpenAI's current data-controls page
-states that `/v1/responses` may be subject to abuse-monitoring retention for up
-to 30 days by default; eligible Zero Data Retention or Modified Abuse
-Monitoring settings require account approval and configuration. OpenAI says
-API data is not used to train models by default. These controls and terms must
-be reviewed for the actual OpenAI organization before enabling the feature.
-See [OpenAI API data controls](https://developers.openai.com/api/docs/guides/your-data).
+Local Ollama inference has no cloud-provider retention, though normal P3 and
+Google data handling still applies. The OpenAI adapter sets `store=False`, but
+that does not mean zero provider retention. Review the actual account's
+controls and terms before choosing OpenAI. See
+[OpenAI API data controls](https://developers.openai.com/api/docs/guides/your-data).
 
-For local setup, keep `ASSISTANT_LIVE_ENABLED=false` in the ignored local
-`.env`. After data-sharing and cost approval, configure the key in that ignored
-server environment, set the explicit enable flag, and restart the API. Never
-put provider secrets in `tests/.env.test`, `.env.example`, JavaScript, HTML, or
-Git. The current test runner forcibly disables live calls.
+For local setup, install Ollama and download the configured model, then set
+`ASSISTANT_LIVE_ENABLED=true` in the ignored `.env`. Set
+`ASSISTANT_GOOGLE_DOCS_ENABLED=true` only when the selected Google Docs should
+be available to the assistant; this sends only bounded excerpts to the
+selected provider. Select `ASSISTANT_PROVIDER=openai` only after separately
+approving cloud data sharing and billing. Never put provider secrets in
+`tests/.env.test`, `.env.example`, JavaScript, HTML, or Git. The current test
+runner forcibly disables live calls.
 
 ## Audit and storage
 
@@ -207,3 +228,34 @@ step and must not use project data before data-sharing approval.
   retention is unresolved.
 - Persistent memory, streaming, and ticket status changes remain out of scope.
 - No live provider compatibility, privacy, or cost evaluation was performed.
+
+## Google read-tool integration — 2026-11-13
+
+The assistant now has optional allow-listed tools to list the current P3 user's
+Google Docs selections, read one selected Doc, and read events from that user's
+connected primary Calendar. Google Docs reads require `document.read.role`, a
+selection row whose bound `google_subject` matches the current connection, and
+a successful server-side Drive export. Calendar reads use the current P3 user's
+connection and require an explicit ISO date range in the message, for example
+`2026-11-20 to 2026-11-24`. The backend binds the tool arguments to those exact
+UTC full-day bounds, caps the range at 93 days and the tool response at 50
+events, and never accepts an account/calendar identifier from the model.
+
+Private Google content is excluded by default through the independent
+`ASSISTANT_GOOGLE_DOCS_ENABLED=false` and
+`ASSISTANT_GOOGLE_CALENDAR_ENABLED=false` settings. For local Ollama, selected
+Docs can be enabled without sending excerpts to a cloud model. For OpenAI,
+enable Docs only after explicitly approving that provider data flow and its
+billing. Local live calls require an installed model and
+`ASSISTANT_LIVE_ENABLED=true`; OpenAI calls require a server-side API key.
+
+Drive selection uses a server-side chooser with restricted read-only
+`drive.readonly` access. OAuth access tokens remain on the server and are not
+returned to browser JavaScript. Migrations `20261113_0008` and `20261113_0009`
+bind selections to the Google `sub` and allow the new search audit operation.
+Older rows remain in place but are not served because their Google identity
+cannot be proven.
+
+This addendum describes code changes only. The 2026-11-13 historical test
+result predates these changes; no tests or live Google/OpenAI requests were run
+for this addendum.

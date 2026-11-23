@@ -13,8 +13,8 @@
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<meta name="description" content="Company X secure support portal">
 	<title>Company X Secure Support</title>
-	<link rel="stylesheet" href="/assets/style.css">
-	<script src="/assets/app.js" defer></script>
+	<link rel="stylesheet" href="/assets/style.css?v=drive-chooser-20261114">
+	<script src="/assets/app.js?v=assistant-rag-calendar-agent-20261114" defer></script>
 </head>
 <body>
 	<main class="auth-shell" id="login-view">
@@ -96,7 +96,7 @@
 
 			<div class="sidebar-footer">
 				<span class="connection-indicator" aria-hidden="true"></span>
-				<div><strong id="assistant-connection-state">Assistant offline</strong><span>Prompts are not sent.</span></div>
+				<div><strong id="assistant-connection-state">Assistant offline</strong><span id="assistant-connection-summary">Prompts are not sent.</span></div>
 			</div>
 		</aside>
 
@@ -171,7 +171,7 @@
 						<a class="back-link" href="#assistant"><span aria-hidden="true">←</span> Back to Assistant</a>
 						<p class="eyebrow">Workspace</p>
 						<h1 id="calendar-title" tabindex="-1">Calendar</h1>
-						<p class="page-description">Your connected Google Calendar, shown read-only.</p>
+						<p class="page-description">View your connected calendar and add meetings after you review and confirm them.</p>
 					</div>
 					<section class="surface integration-card" aria-labelledby="calendar-connection-title">
 						<div class="integration-copy"><p class="eyebrow">Google Calendar</p><h2 id="calendar-connection-title">Calendar connection</h2><p id="calendar-connection-state" role="status" aria-live="polite">Checking connection…</p></div>
@@ -220,10 +220,27 @@
 						<div class="empty-state document-list-empty" id="document-empty" hidden><span class="document-icon" aria-hidden="true">▧</span><strong>No documents available</strong><p>No documents match this account or search.</p></div>
 					</section>
 					<section class="surface documents-panel drive-panel" aria-labelledby="drive-files-title">
-						<div class="surface-heading document-heading"><div><p class="eyebrow">Selected files</p><h2 id="drive-files-title">Google Docs</h2></div><button class="secondary-button" id="pick-drive-file" type="button" disabled aria-describedby="picker-state">Choose from Drive</button></div>
-						<p class="integration-hint" id="picker-state">Connect Google Drive to choose a document.</p>
+						<div class="surface-heading document-heading"><div><p class="eyebrow">Connected Google Drive</p><h2 id="drive-files-title">Choose Google Docs</h2></div></div>
+						<p class="integration-hint" id="drive-selection-note">Choose Docs from the connected Google Drive. P3 can read a Doc after you add it here.</p>
+						<div class="drive-chooser-launch"><button class="secondary-button" id="open-drive-chooser" type="button" disabled>Choose a document from your Drive</button></div>
+					</section>
+					<dialog class="drive-chooser-dialog" id="drive-chooser-dialog" aria-labelledby="drive-chooser-title">
+						<div class="drive-chooser-content">
+							<div class="surface-heading document-heading"><div><p class="eyebrow">Google Drive</p><h2 id="drive-chooser-title">Choose a document from your Drive</h2></div><button class="quiet-button" id="close-drive-chooser" type="button">Close</button></div>
+							<form class="document-search" id="drive-chooser-search-form" role="search">
+								<label for="drive-chooser-search">Search Google Docs</label>
+								<div><input id="drive-chooser-search" type="search" maxlength="120" autocomplete="off" placeholder="Search by document name"><button class="secondary-button" type="submit">Search</button></div>
+							</form>
+							<p class="view-message" id="drive-chooser-status" role="status" aria-live="polite"></p>
+							<ul class="document-list" id="drive-chooser-list" aria-label="Google Docs in your Drive"></ul>
+							<div class="empty-state document-list-empty" id="drive-chooser-empty" hidden><span class="document-icon" aria-hidden="true">▧</span><strong>No Google Docs found</strong><p>Try another name or refresh the list.</p></div>
+							<div class="drive-chooser-footer"><span class="quiet-label" id="drive-chooser-load-state" aria-live="polite"></span><button class="secondary-button" id="refresh-drive-files" type="button">Refresh</button><button class="secondary-button" id="drive-chooser-more" type="button" hidden>Load more</button></div>
+						</div>
+					</dialog>
+					<section class="surface documents-panel drive-panel" aria-labelledby="selected-drive-files-title">
+						<div class="surface-heading document-heading"><div><p class="eyebrow">Selected files</p><h2 id="selected-drive-files-title">Added to P3</h2></div></div>
 						<ul class="document-list" id="drive-document-list" aria-label="Selected Google Docs"></ul>
-						<div class="empty-state document-list-empty" id="drive-document-empty"><span class="document-icon" aria-hidden="true">▧</span><strong>No Google Docs selected</strong><p>Choose a Google Doc to open it here.</p></div>
+						<div class="empty-state document-list-empty" id="drive-document-empty"><span class="document-icon" aria-hidden="true">▧</span><strong>No Google Docs added</strong><p>Choose an available Google Doc above to add it to this P3 account.</p></div>
 					</section>
 					<article class="surface document-detail-panel" id="document-detail-panel" aria-labelledby="document-detail-title" hidden>
 						<div class="surface-heading detail-heading"><div><p class="eyebrow" id="document-detail-source">Document</p><h2 id="document-detail-title">Document title</h2></div><button class="quiet-button" id="close-document-detail" type="button">Close</button></div>

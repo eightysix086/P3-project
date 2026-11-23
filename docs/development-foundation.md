@@ -62,11 +62,12 @@ disabled for administrators. Ticket status changes remain disabled for every
 role. Account role/active changes are audited.
 
 The app stores ten synthetic documents in PostgreSQL and checks role grants
-for listing, search, details, and downloads. Optional Google Calendar and Drive
-connections are per P3 user; Calendar is read-only and Drive access is limited
-to user-selected Google Docs. Google credentials are optional and are not
-simulated. The assistant is not connected to an AI model. There is no account
-deletion, password recovery, audit viewer, RAG, or approval workflow.
+for listing, search, details, and downloads. Google Calendar and Drive
+connections are per P3 user; Drive access is limited to user-selected Google
+Docs. The local assistant uses Ollama, retrieves bounded chunks from selected
+Docs on demand, and can draft Calendar events. A Calendar event is created
+only after the user confirms it; Google must grant the event scope. There is
+no account deletion, password recovery, or assistant memory.
 
 `/health/live` confirms that the API process responds. `/health/ready` runs
 only a `SELECT 1` connectivity check and returns a generic HTTP 503 if

@@ -45,7 +45,7 @@ compiled output, and private local credential files are intentionally omitted.
 | `backend/app/audit.py` | Writes minimized security and assistant events with correlation IDs. | Yes: security evidence. |
 | `backend/app/audit_review.py` | Permission-gated, minimized audit event queries. | Yes: sensitive audit disclosure. |
 | `backend/app/accounts.py` | Administrator-only synthetic account creation, activation, and role assignment. | Yes: identity administration. |
-| `backend/app/google.py` | OAuth state, encrypted tokens, read-only Calendar/Drive and per-user file scope. | Yes: external credentials and data. |
+| `backend/app/google.py` | OAuth state, encrypted tokens, per-user Drive access, Calendar reads, and confirmed event creation. | Yes: external credentials and data. |
 | `backend/app/seed_demo_accounts.py` | Safe, idempotent local synthetic account seeding. | Yes: refuses unsafe database/role targets. |
 | `backend/app/provision_user.py` | Creates/checks a least-privilege local PostgreSQL login. | Yes: database administration. |
 | `backend/app/setup_local_postgres.py` | Prepares local `p3_dev` without destroying existing data. | Yes: protects local database ownership/data. |

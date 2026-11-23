@@ -18,6 +18,7 @@ from app.assistant_provider import (
     MAX_OUTPUT_TOKENS,
     FunctionCall,
     OpenAIResponsesProvider,
+    OllamaChatProvider,
     get_provider,
     configured_model,
 )
@@ -170,3 +171,121 @@ def test_official_sdk_responses_call_uses_mock_http_transport_only():
     assert observed["max_output_tokens"] == MAX_OUTPUT_TOKENS
     assert result.function_calls[0].name == "search_authorized_tickets"
     assert result.function_calls[0].call_id == "call_synthetic"
+
+
+def test_ollama_chat_adapter_returns_text_and_translates_tool_calls():
+    class FakeResponse:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {
+                "message": {
+                    "role": "assistant",
+                    "content": "The document verifies the CEO Drive chooser.",
+                    "tool_calls": [
+                        {
+                            "id": "call_local_1",
+                            "function": {
+                                "name": "search_selected_google_docs",
+                                "arguments": {"query": "chooser"},
+                            },
+                        }
+                    ],
+                }
+            }
+
+    class FakeClient:
+        def __init__(self):
+            self.url = None
+            self.kwargs = None
+
+        def post(self, url, **kwargs):
+            self.url = url
+            self.kwargs = kwargs
+            return FakeResponse()
+
+    client = FakeClient()
+    provider = OllamaChatProvider(
+        client,
+        "qwen-local",
+        "http://127.0.0.1:11434/v1",
+    )
+    result = provider.create_response(
+        instructions="safe local instructions",
+        input_items=[{"role": "user", "content": "Find chooser documentation."}],
+        tools=[
+            {
+                "type": "function",
+                "name": "search_selected_google_docs",
+                "description": "Search selected Docs.",
+                "parameters": {"type": "object", "properties": {}},
+                "strict": True,
+            }
+        ],
+    )
+
+    assert result.output_text == "The document verifies the CEO Drive chooser."
+    assert result.function_calls == [
+        FunctionCall("call_local_1", "search_selected_google_docs", '{"query":"chooser"}')
+    ]
+    assert client.kwargs["json"]["messages"][0] == {
+        "role": "system",
+        "content": "safe local instructions",
+    }
+    assert client.url == "http://127.0.0.1:11434/api/chat"
+    assert client.kwargs["json"]["tools"][0]["function"]["name"] == "search_selected_google_docs"
+    assert client.kwargs["json"]["options"]["num_predict"] == MAX_OUTPUT_TOKENS
+    assert client.kwargs["json"]["think"] is False
+
+
+def test_ollama_chat_adapter_rebuilds_tool_round_trip_messages():
+    class FakeResponse:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"message": {"role": "assistant", "content": "done"}}
+
+    class FakeClient:
+        def __init__(self):
+            self.kwargs = None
+
+        def post(self, _url, **kwargs):
+            self.kwargs = kwargs
+            return FakeResponse()
+
+    client = FakeClient()
+    provider = OllamaChatProvider(
+        client,
+        "qwen-local",
+        "http://127.0.0.1:11434/v1",
+    )
+    provider.create_response(
+        instructions="safe",
+        input_items=[
+            {"role": "user", "content": "look it up"},
+            {
+                "type": "ollama_chat_message",
+                "message": {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": "call_local_1",
+                            "type": "function",
+                            "function": {"name": "lookup", "arguments": "{}"},
+                        }
+                    ],
+                },
+            },
+            {"type": "function_call_output", "call_id": "call_local_1", "output": "found"},
+        ],
+        tools=[],
+    )
+
+    messages = client.kwargs["json"]["messages"]
+    assert messages[1]["role"] == "user"
+    assert messages[2]["tool_calls"][0]["function"]["name"] == "lookup"
+    assert messages[2]["tool_calls"][0]["function"]["arguments"] == {}
+    assert messages[3] == {"role": "tool", "tool_name": "lookup", "content": "found"}

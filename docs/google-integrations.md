@@ -1,111 +1,137 @@
-# Google Calendar and Drive setup
+# Google Calendar and Drive integration
 
-The Google integration is optional. The app does not simulate a connection: if
-OAuth credentials are absent, Calendar and Documents show that Google is not
-configured. No AI model or AI action is involved.
+Google is optional and is connected separately for each authenticated Company
+X account. The database user and role come from the P3 session; a Google email
+address never determines a Company X role. The OAuth authorization-code
+callback is bound to that P3 session and uses the configured local redirect:
 
-## Verification status
+`http://127.0.0.1:8000/google/oauth/callback`
 
-Automated tests use mocks to verify that OAuth callbacks with mismatched,
-expired, cross-user, or replayed state are rejected, and that mocked successful
-responses result in encrypted token storage; they do not contact Google.
-Successful OAuth exchange, token refresh/revocation, Calendar access, Picker,
-Drive document retrieval, and account isolation have not been verified end to
-end against a live Google account.
+## Current status
 
-## Configure a Google Cloud project
+- Calendar reads use the connected user's primary calendar. The assistant can
+  prepare an event draft, checks for overlaps, and waits for a separate
+  confirmation click before creating it. The app does not edit or delete
+  events. Guest invitations are sent only when exact email addresses were
+  supplied in the user's prompt and the confirmation button is clicked.
+- The backend stores Google access and refresh tokens encrypted. They are
+  never returned by an API route. No Google access token is sent to or used by
+  browser JavaScript. The Documents page uses a server-side chooser to list,
+  search, select, and remove Google Docs without Google Picker.
+- The backend verifies each selected file through the server-stored Google
+  connection before binding it to that connection's Google subject. Reads and
+  search recheck the same binding and current Google access. Revision
+  `20261113_0008` added identity binding without deleting old rows. Existing
+  rows with no proven identity remain hidden.
+- Listing any Doc in Drive requires the restricted OAuth scope
+  `https://www.googleapis.com/auth/drive.readonly`. Existing connections made
+  with the narrower `drive.file` scope must reconnect and approve this new
+  permission. P3 sends file metadata to the browser and reads content only for
+  Docs the user adds to P3.
+- Google Docs retrieval is a live, on-demand RAG path: P3 reads only files the
+  user selected, ranks overlapping text chunks and title matches, and sends a
+  bounded excerpt to the configured model. It does not keep a second copy of
+  document content or an embeddings index. Calendar data is fetched only for
+  Calendar questions. In this local project the assistant uses Ollama; if an
+  administrator changes the provider to OpenAI, prompt and retrieved content
+  would leave the computer.
 
-1. In Google Cloud Console, create or select a local demo project.
-2. Enable **Google Calendar API**, **Google Drive API**, and **Google Picker API**.
-3. In **Google Auth Platform**, configure the consent screen and audience for
-   the accounts you will use. If the app is in testing, add each Google account
-   as a test user. Publish and complete Google verification only if your
-   organization or intended audience requires it. The app requests:
-   - `openid`
-   - `email`
-   - `https://www.googleapis.com/auth/calendar.events.owned.readonly`
-   - `https://www.googleapis.com/auth/drive.file`
-4. Create an OAuth client with application type **Web application**. Add this
-   exact authorized redirect URI and JavaScript origin:
+Automated Google OAuth tests use mocks. They do not verify a live OAuth
+exchange, token refresh/revocation, Calendar API call, or Google Docs export.
+
+## Google Cloud setup
+
+Use a local demo Google Cloud project. Do not publish the application, submit
+it for Google verification, or enable paid services as part of this setup.
+
+1. Enable **Google Calendar API** and **Google Drive API**. The app exports
+   Docs through Drive API `files.export`; it does not call Google Docs API.
+2. Configure the Google Auth consent screen for the three test accounts. If
+   the audience is in testing mode, add each test account as a test user. Keep
+   it in testing mode; do not publish or submit for verification.
+3. Create an OAuth client with type **Web application** and add this exact
+   authorized redirect URI:
 
    `http://127.0.0.1:8000/google/oauth/callback`
 
-   `http://127.0.0.1:8000`
+4. The server OAuth scopes are `openid`, `email`,
+   `https://www.googleapis.com/auth/calendar.events.owned`, and
+   `https://www.googleapis.com/auth/drive.readonly`. The Calendar scope lets
+   Google APIs see, create, change, and delete events on calendars the user
+   owns, but P3 exposes only reads and user-confirmed event creation. Add the
+   scope in Google Auth Platform **Data Access**. Existing read-only Calendar
+   connections must reconnect and approve it before event creation works. The
+   Documents chooser can list Docs throughout the connected user's Drive; only
+   Docs explicitly added to P3 are opened by P3. Add `drive.readonly` in Data
+   Access as well as in the server code. Google classifies `drive.readonly` as
+   restricted; public release requires Google's restricted-scope verification,
+   and server-side storage or transmission of restricted data can require a
+   security assessment.
 
-5. Create a Google API key for Picker. Restrict the key to the local web origin
-   `http://127.0.0.1:8000/*` and `https://docs.google.com/*`. Google Picker is
-   rendered in a `docs.google.com` frame, so it needs both website restrictions.
-   Under API restrictions, allow **Google Picker API** and **Google Drive API**.
-   Also note the Google Cloud **project number** (not the project ID); Picker
-   uses it as its app ID.
+Google's current documentation describes the server OAuth flow, Calendar
+scopes, Drive scope requirements, and Drive export here:
+[OAuth web-server flow](https://developers.google.com/identity/protocols/oauth2/web-server),
+[Calendar scopes](https://developers.google.com/workspace/calendar/api/auth),
+[Drive scope guidance](https://developers.google.com/workspace/drive/api/guides/api-specific-auth),
+[Drive `files.export`](https://developers.google.com/workspace/drive/api/reference/rest/v3/files/export).
 
-## Add local credentials safely
+## Local settings
 
-Use VS Code Explorer to open the existing ignored `.env` file locally. Add or
-update these four names there; keep the values on this workstation and do not
-paste them into chat, frontend files, or source control:
+Set the OAuth client values only in the ignored project `.env`; do not paste
+them into chat or source code:
 
 ```dotenv
 GOOGLE_CLIENT_ID=your-web-client-id
 GOOGLE_CLIENT_SECRET=your-web-client-secret
-GOOGLE_PICKER_API_KEY=your-restricted-picker-api-key
-GOOGLE_PROJECT_NUMBER=your-cloud-project-number
 ```
 
-Do not replace the existing PostgreSQL or session settings. `.env.example`
-lists the variable names with blank Google values and is safe to commit.
-Restart **P3: Run application** after local configuration changes.
+Do not replace the existing PostgreSQL or `SESSION_SECRET` settings. Restart
+**P3: Run application** from VS Code Run and Debug after changing OAuth
+credentials. Older Picker key and project-number values are unused by P3.
 
-## What the connection can access
+## Connecting the three accounts
 
-- Each P3 account authorizes its own Google account. The backend stores its
-  Google subject and encrypted OAuth tokens in a row keyed by that P3 database
-  user. Token encryption uses AES-GCM with a key derived from the existing
-  local `SESSION_SECRET`; rotating that secret requires reconnecting Google.
-- Access and refresh tokens from the server-side OAuth flow stay encrypted on
-  the backend. The Google Picker flow receives a separately minted, short-lived
-  `drive.file` access token in browser memory because Picker requires one to
-  browse private files. It is not written to browser storage. This is the
-  limited browser-token exception approved for this demo.
-- Calendar uses `calendar.events.owned.readonly`, which limits access to events
-  on calendars the user owns. The app reads the primary calendar and cannot
-  create, edit, or delete events.
-- Drive uses `drive.file`. A P3 user can open only a Google Doc they selected
-  through Picker while connected. The selected file reference is scoped to the
-  authenticated P3 database user, and the backend checks both the P3 document
-  permission and file ownership before exporting the document as plain text.
-  The Picker receives a short-lived access token scoped only to `drive.file`;
-  it exists in browser memory while Picker is open. No Google file is created,
-  edited, shared, or deleted.
-- Local synthetic documents use database role grants. The backend enforces
-  those grants for listing, search, details, and downloads; browser filtering
-  is not used as an authorization boundary.
+For each Google test account, sign into the corresponding Company X account
+first, then use **Connect Google** in Calendar. Complete Google's consent
+screen yourself. Each P3 user gets one separate Google connection. To connect
+three accounts, repeat this process while signed into each intended P3 user.
+The backend binds the Google `sub` to that P3 database user; it never infers a
+role or account from the Google email address. Calendar reads work after the
+connection succeeds. When the Drive status asks for **Grant Drive access**, use
+it to approve the new read-only Drive scope. Afterward, **Choose a document
+from your Drive** opens the server-side chooser. Search by name, add Docs to
+P3, and use **Remove** to stop including a Doc in P3. Refresh the chooser to
+see newly created Drive Docs.
 
-The OAuth authorization state is bound to the signed P3 session and expires
-after ten minutes. OAuth callbacks are not written to the local Uvicorn access
-log. API responses containing connection state or content use `no-store`.
-Disconnect removes this P3 user's saved Drive selections and encrypted token
-row, then asks Google to revoke the refresh token. If Google cannot confirm
-revocation, the local connection is still removed; remove Company X from the
-Google Account's third-party connections to revoke access manually.
+The Calendar page reads the connected user's primary calendar. To create
+events, reconnect Google and approve the owned-calendar event permission. If a
+grant is expired or revoked, reconnect from the page. **Disconnect** removes that P3
+user's connection and selected-file references and asks Google to revoke the
+refresh token. If Google cannot confirm revocation, remove Company X from that
+Google account's third-party connections.
 
-## First connection
+## Assistant privacy controls
 
-Start the app through VS Code's **P3: Run application** profile, sign in to a
-P3 account, then choose **Connect Google** from Calendar or Documents. After
-consent, the app returns to Calendar. Choose **Connect Google** separately for
-each P3 user if each user should have their own Google connection. The
-Documents page's **Choose from Drive** button opens Picker after a connection
-is established. Only Google Docs are supported for viewing. If consent is
-canceled, the app reports that no connection was made. If Google expires or
-revokes access, the app offers a reconnect action.
+Assistant tool calling sends the user's current prompt and any authorized tool
+results to the selected provider. Google content is excluded unless its own
+setting is enabled. These settings default to false for a new installation:
 
-The local redirect URI is intentionally bound to `127.0.0.1:8000`; use the
-VS Code app profile rather than Live Server or `localhost` for the OAuth flow.
+```dotenv
+ASSISTANT_GOOGLE_DOCS_ENABLED=false
+ASSISTANT_GOOGLE_CALENDAR_ENABLED=false
+```
 
-## Google references
+Live assistant calls require `ASSISTANT_LIVE_ENABLED=true`. The current local
+provider is Ollama, and Google content is processed on the same computer after
+the server fetches it from Google. Google Docs retrieval uses only files
+previously selected by the user and still bound to the currently connected
+Google identity. Search reads a bounded set of selected Docs on the backend and
+sends only relevant excerpts to the configured provider.
 
-- [OAuth 2.0 for web server applications](https://developers.google.com/identity/protocols/oauth2/web-server)
-- [Google Calendar API scopes](https://developers.google.com/workspace/calendar/api/auth)
-- [Google Picker web integration and API key restrictions](https://developers.google.com/workspace/drive/picker/guides/web-picker)
-- [Google token revocation](https://developers.google.com/identity/openid-connect/reference#revocation_endpoint)
+The assistant's Calendar read and event-draft tools are exposed only when the
+current P3 user has a Google connection and the local setting is enabled.
+Calendar reads are bounded to 93 days and return at most 50 events. Drafts are
+checked for overlapping events and are never written until the user confirms
+the event card. Guest email invitations are sent only after that click. A
+read-only OAuth grant can still display events but must be upgraded by
+reconnecting before an event can be created.

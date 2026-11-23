@@ -1,16 +1,22 @@
 # P3 Project Report
 
-**Status:** Implementation and final automated readiness review are complete
-through the read-only assistant, controlled synthetic-document approval,
-audit review, shared request limiting, and browser interaction tests. No live
-OpenAI request has been made. See the [OWASP and project-completion review](owasp-agentic-security-review.md)
-for requirement and OWASP coverage.
+**Current status (2026-11-14):** The local application includes selected-Doc
+on-demand RAG, bounded ticket and synthetic-document retrieval, controlled
+document-access approval, minimized audit review, shared request limiting, and
+an optional Calendar draft/confirm workflow. Ollama is the local provider in
+the current `.env`; no OpenAI data flow is configured. Selected Docs use title
+and lexical chunk ranking, not embeddings. New Calendar event creation needs a
+Google scope refresh and explicit confirmation in the UI. The newest RAG and
+Calendar changes have not had a full automated test run in this workspace.
+See the [OWASP and project-completion review](owasp-agentic-security-review.md)
+for the earlier requirement and OWASP coverage.
 
 **Data and isolation:** Automated testing used synthetic users, tickets, and
 documents on the isolated local `p3_test` database. The test runner enforces
 the database name, loopback host, and non-superuser role. Live provider calls
-remain disabled in tests. No development or production database was accessed
-for this review.
+remain disabled in tests. Later local follow-ups migrated `p3_dev` additively
+through revision `0010`; no production database was accessed and no existing
+data was reset.
 
 ## Implemented scope
 
@@ -22,10 +28,15 @@ for this review.
   search uses PostgreSQL text retrieval; no vector database or embeddings are
   installed.
 - `/assistant/status` and `/assistant/ask` provide a stateless assistant with
-  four retrieval tools and one conditional tool that can submit a pending
-  temporary document-access request. The provider is disabled unless
-  explicitly enabled with server configuration. No tool changes ticket status
-  or directly grants access.
+  four base retrieval tools, one conditional tool that can submit a pending
+  temporary document-access request, and Google retrieval. Google access
+  requires a server-side flag and the signed-in P3 user's Google connection;
+  Calendar reads require an explicit date range. The event draft tool checks
+  overlaps and produces a proposal only. The user must confirm the exact event
+  in the UI before P3 writes it to Google.
+  Drive selection uses a server-side chooser and restricted read-only
+  `drive.readonly` access; no OAuth access token is sent to browser JavaScript.
+  No tool changes ticket status or directly grants access.
 - `/access-requests`, `/admin/approvals`, and the execution route implement
   one fixed action: an eight-hour temporary grant to a synthetic document.
   The requester cannot self-approve. Execution rechecks requester permission,
@@ -46,20 +57,25 @@ for this review.
 
 ## Model and provider boundary
 
-The adapter uses the OpenAI Python SDK Responses API, default model
-`gpt-6.1-sol`, `store=false`, a 20-second default timeout bounded to 1–60
-seconds, disabled retries, and 600 output tokens per Responses call. Model
-availability, quota, account data controls, and billing permissions are
-account-specific and remain unverified. No API key was present, no live call
-was made, and no provider charge was incurred.
+The current local provider is Ollama with `qwen3.5:9b`, reached through its
+native chat endpoint on loopback. P3 disables Qwen's thinking channel because
+this installed model can return an empty visible answer while using that
+channel; the adapter reads only final message content and supports native tool
+calls. It does not require an OpenAI API key or incur per-token OpenAI charges.
+The optional OpenAI provider remains available but is not selected in the
+current local configuration; it requires a server-side key, sends the prompt
+and authorized excerpts to OpenAI, and may incur usage charges. Its adapter
+uses `store=false` and disabled retries; provider retention and billing
+controls remain dependent on the OpenAI account.
 
 Potential provider inputs are the current user question, fixed instructions
 and tool schemas, model-generated tool arguments, authorized ticket/document
-excerpts, and prior-round Responses items/tool results within the same turn.
-These can contain sensitive user-entered or ticket/document text. The
-application excludes credentials, cookies, permission lists, unrelated user
-fields, ticket comments, and conversation history. `store=false` does not
-promise zero retention; see [Phase 3.5 preparation](phase3.5-live-evaluation.md)
+excerpts, and prior-round chat messages/tool results within the same turn.
+Selected Google Doc excerpts or Calendar events can also be sent if their
+separate settings are enabled after data-handling and retention review and
+approval. The application excludes credentials, cookies, permission lists,
+unrelated user fields, ticket comments, and conversation history. `store=false`
+does not promise zero retention; see [Phase 3.5 preparation](phase3.5-live-evaluation.md)
 before any live use.
 
 ## Verification results
@@ -103,6 +119,14 @@ not make Google requests and do not verify the live Google integration. The
 This latest run does not verify the skipped browser interactions or establish
 live OpenAI behavior.
 
+The 2026-11-13 Google read-tool code and migrations `20261113_0008`–`0009` were
+added after that test run. On 2026-11-14, selected-Doc RAG and the Calendar
+draft flow were extended; migration `20261114_0010` was applied to local
+`p3_dev`. Python compilation, JavaScript parsing, focused no-network behavior
+checks, and a diff whitespace check passed. Full pytest could not run because
+pytest and `tests/.env.test` are unavailable here. No Calendar event was
+created by this follow-up.
+
 ## Findings and limitations
 
 - **Audit database integrity:** Inspection of the configured `p3_test` role
@@ -124,10 +148,11 @@ live OpenAI behavior.
   retention settings, account spending controls, external identity systems,
   production database roles, deployment/TLS/security headers, supply-chain
   scans, multi-instance load, and complete accessibility/performance behavior.
-- **Workflow scope:** Approval covers only the fixed temporary document grant.
-  Ticket status changes, comments, external actions, and general role changes
-  remain outside agent execution scope. Audit retention/deletion policy is
-  unresolved.
+- **Workflow scope:** The assistant can draft a primary-calendar event, but
+  creation is limited to the separate confirmed event route. It cannot edit or
+  delete events. Approval covers only the fixed temporary document grant.
+  Ticket status changes, comments, and general role changes remain outside
+  agent execution scope. Audit retention/deletion policy is unresolved.
 
 ## Reproduction
 

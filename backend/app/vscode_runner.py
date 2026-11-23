@@ -3,7 +3,9 @@
 import os
 from pathlib import Path
 import secrets
+import ssl
 import stat
+import sys
 
 
 SESSION_SECRET_PATH = Path(__file__).resolve().parents[2] / "p3-session-secret.local"
@@ -61,9 +63,30 @@ def _local_session_secret() -> str:
     return generated
 
 
+def _configure_system_ca_bundle() -> None:
+    """Use macOS's system CA bundle when this Python install has none configured."""
+    if os.environ.get("SSL_CERT_FILE") or os.environ.get("SSL_CERT_DIR"):
+        return
+
+    paths = ssl.get_default_verify_paths()
+    default_files = (paths.cafile, paths.openssl_cafile)
+    default_dirs = (paths.capath, paths.openssl_capath)
+    if any(path and Path(path).is_file() for path in default_files):
+        return
+    if any(path and Path(path).is_dir() for path in default_dirs):
+        return
+
+    if sys.platform == "darwin":
+        system_bundle = Path("/etc/ssl/cert.pem")
+        if system_bundle.is_file():
+            # Keep normal certificate and hostname validation enabled.
+            os.environ["SSL_CERT_FILE"] = str(system_bundle)
+
+
 def main() -> None:
     """Run this module as a command-line entry point using the local configuration and validation rules below."""
     os.environ["SESSION_SECRET"] = _local_session_secret()
+    _configure_system_ca_bundle()
 
     import uvicorn
 

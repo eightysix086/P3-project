@@ -13,7 +13,7 @@
 
 We are developing a secure enterprise support demo for a fictional company.
 The current local demo provides authenticated tickets, role-authorized
-synthetic documents, optional read-only Google Calendar/Drive connections, and
+synthetic documents, optional Google Calendar/Drive connections, and
 an optional stateless assistant using authorized PostgreSQL text retrieval.
 Live provider calls remain disabled by default. A narrow human-reviewed
 temporary document access action and minimized audit review are implemented.
@@ -33,9 +33,9 @@ Security must be enforced independently of the LLM.
 # Ticket system
 # Optional future AI agent / LLM
 # Optional future controlled agent tools
-# Optional future RAG and pgvector
+# Bounded RAG; persistent vector search remains optional
 # Synthetic document library with backend role ACLs
-# Optional per-user, read-only Google Calendar and Drive access
+# Optional per-user Google Calendar and Drive access
 # Authorization / policy layer
 # Human approval for selected sensitive actions
 # Audit logging
@@ -64,8 +64,8 @@ Security must be enforced independently of the LLM.
 ### Employee
 # Normal authenticated company user.
 # Can create tickets and view/comment only on tickets they own.
-# A stateless read-only assistant is implemented; live model calls are disabled
-# by default and must remain off until provider access/privacy/cost are approved.
+# A stateless local assistant is implemented; selected Google Docs retrieval
+# and Calendar event proposals are available when separately enabled.
 # Can access only authorized company information.
 
 ### Support
@@ -105,19 +105,23 @@ Security must be enforced independently of the LLM.
 
 ### Google Connections
 # Each P3 account may connect its own Google account.
-# Calendar reads are read-only; Drive access is limited to Google Docs chosen
-# by the user through Picker, with P3 ownership enforced on each request.
-# OAuth refresh tokens remain encrypted in the backend.
+# Calendar reads and user-confirmed event creation are scoped to the signed-in
+# P3 user's connection; the app does not expose edit/delete actions.
+# Drive Docs are readable only when selected and still accessible to the same
+# connected Google identity. The server-side chooser lists Drive Docs using
+# restricted read-only `drive.readonly` access; OAuth tokens stay encrypted
+# server-side and never enter browser JavaScript.
 
 ### Agent
-# A constrained read-only assistant is implemented as an optional phase.
-# It is disabled by default and uses only authenticated authorized retrieval.
-# No persistent conversation memory or write tools are enabled.
+# A constrained assistant uses authenticated, role-authorized retrieval.
+# Selected Docs are chunked and ranked on demand; only bounded excerpts enter
+# local model requests. Calendar event proposals require a separate user click.
+# No persistent conversation memory, ticket writes, or document writes exist.
 
 ### RAG
 # The assistant can retrieve authorized tickets and synthetic documents using
-# PostgreSQL text search. Embeddings and vector search are not in the current
-# implementation and require a demonstrated need and approval.
+# PostgreSQL text search. Selected Google Docs use live title/lexical chunk
+# retrieval; embeddings and persistent vector search are not implemented.
 
 ### Controlled Tools
 # Any future agent only receives explicitly defined capabilities.
@@ -274,8 +278,9 @@ Possible tools:
 # proposed future option and is not installed or required by the MVP.
 
 ### AI
-# Optional OpenAI Responses API adapter with bounded retrieval tools. No
-# persistent memory, unrestricted agent, or live call by default.
+# Local Ollama provider by default, with an optional OpenAI Responses API
+# adapter and bounded retrieval tools. No persistent memory or unrestricted
+# agent; live calls are disabled in new installs.
 
 ### Deployment / Development
 # Docker Compose
@@ -490,22 +495,28 @@ User
 # Ticket status changes remain disabled for all roles.
 
 ### Decision 008
-# Google is optional in the local demo. Calendar access is read-only; Drive is
-# limited to user-selected Google Docs and P3-user-scoped references. OAuth
-# tokens remain encrypted on the backend; Picker gets only a transient access
-# token when the user opens Picker.
+# Google is optional in the local demo. Calendar reads use the primary
+# calendar; event creation requires a reviewed draft and explicit confirmation.
+# Drive is limited to user-selected Google Docs and P3-user-scoped references. OAuth
+# access and refresh tokens stay encrypted on the backend and never enter
+# browser JavaScript, prompts, audit events, or source files. Docs are selected
+# through a server-only chooser, and reads stay limited to those selections.
 
 ### Decision 009
-# The optional assistant uses the OpenAI Responses API through the official
-# Python SDK and defaults to gpt-6.1-sol. Live provider calls require
-# ASSISTANT_LIVE_ENABLED=true and a server-side OPENAI_API_KEY; they remain
-# disabled by default. Four allow-listed retrieval tools use the authenticated
-# user's existing permissions. A conditional request tool can only propose a
-# pending temporary document-access request after explicit user intent. It
-# cannot grant access. No prompts, responses, or conversations are persisted
-# by P3. Requests use store=false, which does not disable provider
-# abuse-monitoring retention. Account access and live quality remain unverified.
-# Retrieval is PostgreSQL text search; vectors/pgvector are not used.
+# The optional assistant uses local Ollama by default through the OpenAI SDK's
+# compatible Responses client; OpenAI remains opt-in. Live provider calls
+# require ASSISTANT_LIVE_ENABLED=true and are disabled by default in new
+# installs. Four base ticket/synthetic-document retrieval tools use the
+# authenticated user's existing permissions. On-demand Google Docs retrieval
+# reads only selected Docs bound to that user's Google identity. Calendar reads
+# and event drafts are independently gated. A draft is overlap-checked and
+# requires explicit confirmation before creation. Guests can be invited only
+# when exact addresses were provided by the user. A conditional request tool
+# can only propose a pending temporary document-access request after explicit
+# user intent. It cannot grant access. P3 does not persist conversations.
+# Requests to OpenAI use store=false, which does not disable provider
+# abuse-monitoring retention. Retrieval uses bounded lexical chunks; there is
+# no persistent vector embedding index yet.
 
 ---
 
@@ -517,13 +528,11 @@ Current phase:
 Core synthetic P3 implementation and controlled live-evaluation preparation
 
 Currently working on:
-Role-scoped ticket/document access; authenticated text retrieval; a stateless,
-read-only assistant with a conditional proposal tool; human review for one
-temporary document-access action; minimized audit review; and isolated tests.
+Role-scoped ticket/document access; authenticated text retrieval; local Ollama
+inference; selected-Doc RAG; user-confirmed Google Calendar event creation;
+human review for temporary document access; minimized audit review; and tests.
 
 Next:
-Complete the current security and requirements review. A live provider
-evaluation is blocked until an account owner verifies model access, retention,
-quota, and project spending controls and explicitly authorizes a synthetic
-single-request run. Ticket status changes, arbitrary write tools, persistent
-assistant memory, and vector search remain out of scope.
+Complete the current security and requirements review. Broader semantic/vector
+retrieval, automatic document synchronization, persistent assistant memory,
+and ticket/account write tools remain out of scope.

@@ -86,15 +86,16 @@ that endpoint.
   administrator and support, and two shared by administrator, support, and
   employee. The Human Approver role receives no document grant.
 - Google connections are stored by authenticated `users.user_id`. The backend
-  encrypts OAuth tokens with AES-GCM using a key derived from the local session
-  secret. OAuth access and refresh tokens stay in the backend. A separately
-  minted, short-lived `drive.file` access token is returned only to the explicit
-  Picker flow and remains in page memory.
+  encrypts server-flow OAuth access/refresh tokens with AES-GCM using a key
+  derived from the local session secret. No Google OAuth token is exposed to
+  browser JavaScript. The Documents chooser lists Google Docs through the
+  server-side read-only Drive scope; only selected Docs are bound to P3.
 - Calendar reads the user's primary calendar with the narrow
   `calendar.events.owned.readonly` scope. Drive selections are stored per P3
-  user; list, select, and detail routes check `document.read.role`, and details
-  are rechecked against that P3 user before exporting plain text. The app does
-  not create, edit, share, or delete Google events or files.
+  user and bound to the Google `sub` that selected the file. List and detail
+  reads require the same Google identity to remain connected and recheck access
+  through that user's server-side token before exporting plain text. The app
+  does not create, edit, share, or delete Google events or files.
 - OAuth state is validated against the signed session and is time-limited. If
   Google credentials are absent, the UI reports that Google is not configured.
 
@@ -118,9 +119,9 @@ that endpoint.
 | `GET /google/oauth/start` and `/google/oauth/callback` | Start and validate the signed-session OAuth flow. |
 | `POST /google/disconnect` | Revoke the current P3 user's Google grant when possible, then remove that user's tokens and selected file references. |
 | `GET /google/calendar/events` | Read events from the connected user's primary Google Calendar. |
-| `POST /google/picker-token` | Return a transient `drive.file` access token for Google Picker after CSRF and document-permission checks. |
-| `GET/POST /google/drive/files` | List the current user's selected Docs or verify/store a Picker selection after document-permission checks. |
-| `GET /google/drive/files/{file_id}` | Return plain text only for a Doc selected by the current P3 user and allowed by the document permission. |
+| `POST /google/picker-token` | Legacy route; after CSRF and document-permission checks it returns 503 and never returns a token. |
+| `GET/POST /google/drive/files` | List identity-bound selections or server-verify a submitted file ID. The UI selection flow is currently disabled. |
+| `GET /google/drive/files/{file_id}` | Return plain text only for a file selected by this P3 user under the currently connected Google identity. |
 | `GET /admin/accounts` | Require `demo_accounts.read`; list synthetic accounts only. |
 | `POST /admin/accounts` | Require `demo_accounts.create`; create one synthetic account with an approved role and a generated one-time password. |
 | `PUT /admin/accounts/{user_id}/role` | Require `demo_accounts.assign_role`; replace the role of another synthetic account and audit the change. |
@@ -134,8 +135,9 @@ assignment accepts a single role key; the acting administrator's own role and
 active status cannot be changed through these routes.
 
 Validation errors do not echo submitted values. Database access is
-parameterized and restricted to local hosts and the `p3_dev` or `p3_test`
-database names. The project still has no password recovery, account deletion,
-audit viewer, agent, RAG, or implemented human approval flow. See
-[Google Calendar and Drive setup](google-integrations.md) for OAuth configuration.
+parameterized and migrations are restricted to local P3 databases. The project
+has no password recovery, account deletion, semantic/vector RAG, persistent
+assistant memory, or ticket status transitions. See [Google Calendar and
+Drive setup](google-integrations.md) for OAuth configuration and the current
+Picker limitation.
 

@@ -32,7 +32,10 @@ const assistantSend = document.getElementById("assistant-send");
 const assistantTranscript = document.getElementById("assistant-transcript");
 const assistantConnectionNote = document.getElementById("assistant-connection-note");
 const pageNames = ["assistant", "tickets", "calendar", "documents", "requests", "approvals", "audit"];
-const pickerButton = document.getElementById("pick-drive-file");
+const openDriveChooserButton = document.getElementById("open-drive-chooser");
+const driveChooserDialog = document.getElementById("drive-chooser-dialog");
+const refreshDriveFilesButton = document.getElementById("refresh-drive-files");
+const driveChooserMoreButton = document.getElementById("drive-chooser-more");
 
 let csrfToken = "";
 let currentUser = null;
@@ -41,6 +44,7 @@ let selectedTicketId = null;
 let detailRequestId = 0;
 let calendarRequestId = 0;
 let documentRequestId = 0;
+let availableDriveRequestId = 0;
 let documentDetailRequestId = 0;
 let ticketsRequestId = 0;
 let assistantAvailable = false;
@@ -51,8 +55,10 @@ let calendarLoading = false;
 let googleConnection = null;
 let p3Documents = [];
 let driveDocuments = [];
-let pickerTokenInMemory = null;
-let pickerScriptPromise = null;
+let availableDriveDocuments = [];
+let driveFilesLoading = false;
+let driveFilesNextPageToken = null;
+let driveChooserQuery = "";
 let documentReturnFocus = null;
 const today = new Date();
 let visibleMonth = new Date(today.getFullYear(), today.getMonth(), 1);
@@ -129,6 +135,8 @@ function showAuthenticated(user, landOnAssistant = false) {
 	// The user object comes from the authenticated backend response; it controls
 	// navigation visibility for usability, while the backend remains authoritative.
 	currentUser = user;
+	assistantPrompt.disabled = false;
+	assistantBusy = false;
 	const userPermissions = new Set(user.permissions || []);
 	for (const link of document.querySelectorAll("[data-permission-link]")) {
 		link.hidden = !userPermissions.has(link.dataset.permissionLink);
@@ -163,10 +171,19 @@ function clearGoogleViews() {
 	calendarEvents = [];
 	calendarLoading = false;
 	driveDocuments = [];
+	availableDriveDocuments = [];
+	driveFilesLoading = false;
+	driveFilesNextPageToken = null;
+	driveChooserQuery = "";
 	documentRequestId += 1;
+	availableDriveRequestId += 1;
 	calendarRequestId += 1;
-	if (pickerTokenInMemory) pickerTokenInMemory = null;
 	document.getElementById("drive-document-list").replaceChildren();
+	document.getElementById("drive-chooser-list").replaceChildren();
+	document.getElementById("drive-chooser-empty").hidden = true;
+	document.getElementById("drive-chooser-status").textContent = "";
+	document.getElementById("drive-chooser-load-state").textContent = "";
+	if (driveChooserDialog.open) driveChooserDialog.close();
 	document.getElementById("calendar-event-list").replaceChildren();
 	document.getElementById("document-detail-panel").hidden = true;
 	setMessage(document.getElementById("calendar-message"), "");
@@ -178,6 +195,7 @@ function showLogin(message = "") {
 	csrfToken = "";
 	currentUser = null;
 	document.getElementById("assistant-prompt").value = "";
+	assistantPrompt.disabled = false;
 	assistantRequestId += 1;
 	assistantAvailable = false;
 	assistantBusy = false;
@@ -200,14 +218,43 @@ function showLogin(message = "") {
 	window.history.replaceState(null, "", window.location.pathname);
 }
 
-function setAssistantAvailability(available) {
+function setAssistantAvailability(available, googleDocsAvailable = false, googleCalendarAvailable = false, provider = "") {
 	// Reflect the server's availability result and prevent sending while unavailable.
 	assistantAvailable = available;
 	const state = document.getElementById("assistant-connection-state");
+	const summary = document.getElementById("assistant-connection-summary");
 	state.textContent = available ? "Assistant ready" : "Assistant offline";
-	assistantConnectionNote.textContent = available
-		? "This request sends your prompt and any authorized excerpts to OpenAI. P3 does not save chat history."
-		: "Assistant is unavailable. Prompts are not sent or saved.";
+	if (!available) {
+		summary.textContent = "Prompts are not sent.";
+		assistantConnectionNote.textContent = "Assistant is unavailable. Prompts and Google content are not sent or saved.";
+	} else {
+		summary.textContent = provider === "ollama"
+			? "Prompts stay on this computer."
+			: provider === "openai"
+				? "Prompts may be sent to OpenAI."
+				: "AI connection ready.";
+		const enabledGoogleSharing = [
+			googleDocsAvailable ? "selected Google Docs" : "",
+			googleCalendarAvailable ? "connected Google Calendar events" : "",
+		].filter(Boolean);
+		const excludedGoogleSharing = [
+			googleDocsAvailable ? "" : "Google Docs",
+			googleCalendarAvailable ? "" : "Google Calendar events",
+		].filter(Boolean);
+		const sharingNote = enabledGoogleSharing.length
+			? ` Enabled Google content may be included when requested: ${enabledGoogleSharing.join(" and ")}.`
+			: "";
+		const excludedNote = excludedGoogleSharing.length
+			? ` ${excludedGoogleSharing.join(" and ")} remain excluded.`
+			: "";
+		const providerNote = provider === "ollama"
+			? "Prompts and authorized excerpts are processed by the local Ollama model on this computer; they are not sent to OpenAI."
+			: provider === "openai"
+				? "This request and authorized Company X excerpts may be sent to OpenAI."
+				: "The configured AI provider may receive this request and authorized excerpts.";
+		assistantConnectionNote.textContent = `${providerNote}${sharingNote}${excludedNote} P3 does not save chat history.`;
+	}
+	assistantPrompt.disabled = assistantBusy;
 	assistantSend.disabled = !available || assistantBusy || !assistantPrompt.value.trim();
 }
 
@@ -218,13 +265,18 @@ async function loadAssistantStatus() {
 	try {
 		const result = await api("/assistant/status");
 		if (currentUser !== checkedUser) return;
-		setAssistantAvailability(result.available === true);
+		setAssistantAvailability(
+			result.available === true,
+			result.google_docs_available === true,
+			result.google_calendar_available === true,
+			result.provider === "ollama" || result.provider === "openai" ? result.provider : "",
+		);
 	} catch (_error) {
 		if (currentUser === checkedUser) setAssistantAvailability(false);
 	}
 }
 
-function renderAssistantResult(message, answer, sources, loading = false, actionRequests = []) {
+function renderAssistantResult(message, answer, sources, loading = false, actionRequests = [], calendarEventDrafts = []) {
 	// Rebuild the transcript from trusted display fields using text nodes, not HTML.
 	assistantTranscript.replaceChildren();
 	const question = document.createElement("div");
@@ -243,7 +295,35 @@ function renderAssistantResult(message, answer, sources, loading = false, action
 		for (const source of sources) {
 			if (!source || typeof source.label !== "string" || typeof source.type !== "string" || typeof source.id !== "string") continue;
 			const item = document.createElement("li");
-			item.textContent = `${source.type === "ticket" ? "Ticket" : "Document"}: ${source.label} (${source.id})`;
+			const sourceNames = {
+				ticket: "Ticket",
+				document: "Company X document",
+				google_document: "Google Doc",
+				calendar: "Google Calendar",
+			};
+			const prefix = sourceNames[source.type] || "Source";
+			const label = `${prefix}: ${source.label} (${source.id})`;
+			let sourceUrl = null;
+			if (source.type === "google_document" && typeof source.url === "string") {
+				try {
+					const candidate = new URL(source.url);
+					if (candidate.protocol === "https:" && candidate.hostname === "docs.google.com" && candidate.pathname.startsWith("/document/d/")) {
+						sourceUrl = candidate;
+					}
+				} catch (_error) {
+					sourceUrl = null;
+				}
+			}
+			if (sourceUrl) {
+				const link = document.createElement("a");
+				link.href = sourceUrl.href;
+				link.target = "_blank";
+				link.rel = "noopener noreferrer";
+				link.textContent = label;
+				item.append(link);
+			} else {
+				item.textContent = label;
+			}
 			list.append(item);
 		}
 		if (list.childElementCount) reply.append(list);
@@ -258,6 +338,80 @@ function renderAssistantResult(message, answer, sources, loading = false, action
 			actions.append(item);
 		}
 		if (actions.childElementCount) reply.append(actions);
+	}
+	if (!loading && Array.isArray(calendarEventDrafts)) {
+		for (const draft of calendarEventDrafts) {
+			if (!draft || typeof draft.draft_id !== "string" || typeof draft.summary !== "string") continue;
+			const card = document.createElement("section");
+			card.className = "assistant-calendar-draft";
+			const heading = document.createElement("strong");
+			heading.textContent = draft.summary;
+			const date = document.createElement("p");
+			date.textContent = `${formatDate(draft.start)} – ${formatDate(draft.end)}`;
+			const description = document.createElement("p");
+			description.textContent = typeof draft.description === "string" && draft.description
+				? draft.description
+				: "No description";
+			const note = document.createElement("p");
+			const attendees = Array.isArray(draft.attendees)
+				? draft.attendees.filter((email) => typeof email === "string")
+				: [];
+			const conflicts = Array.isArray(draft.conflicts) ? draft.conflicts : [];
+			const conflictText = conflicts.length
+				? `Possible calendar conflict: ${conflicts.map((item) => `${item.summary} (${formatDate(item.start)}–${formatDate(item.end)})`).join("; ")}. `
+				: draft.conflict_check_available === false
+					? "P3 could not check for overlapping events. Review your calendar before confirming. "
+					: "";
+			note.textContent = conflictText + (attendees.length
+				? `This is a draft. Confirming will add it and email invitations to: ${attendees.join(", ")}.`
+				: "This event is only a draft. It will be added after you confirm.");
+			const confirm = document.createElement("button");
+			confirm.type = "button";
+			confirm.className = "secondary-button";
+			confirm.textContent = attendees.length
+				? "Confirm event and send invitations"
+				: "Confirm and add to Google Calendar";
+			let reconnectRequired = false;
+			confirm.addEventListener("click", async () => {
+				if (reconnectRequired) {
+					window.location.assign("/google/oauth/start");
+					return;
+				}
+				confirm.disabled = true;
+				confirm.textContent = "Adding event…";
+				try {
+					await api("/google/calendar/events", {
+						method: "POST",
+						body: JSON.stringify({
+							draft_id: draft.draft_id,
+							summary: draft.summary,
+							start: draft.start,
+							end: draft.end,
+							description: draft.description || "",
+							attendees,
+						}),
+					});
+					confirm.textContent = "Added to Google Calendar";
+					note.textContent = attendees.length
+						? "The event was added to your primary calendar and invitations were sent."
+						: "The event was added to your primary Google Calendar.";
+					await loadCalendarEvents();
+				} catch (error) {
+					if (error instanceof ApiError && error.statusCode === 409) {
+						reconnectRequired = true;
+						note.textContent = error.message;
+						confirm.disabled = false;
+						confirm.textContent = "Reconnect Google to add this event";
+					} else {
+					confirm.disabled = false;
+					confirm.textContent = "Try adding this event again";
+						note.textContent = error instanceof ApiError ? error.message : "Google Calendar could not add the event.";
+					}
+				}
+			});
+			card.append(heading, date, description, note, confirm);
+			reply.append(card);
+		}
 	}
 	assistantTranscript.append(question, reply);
 	assistantTranscript.scrollTop = assistantTranscript.scrollHeight;
@@ -282,7 +436,7 @@ async function submitAssistantMessage(event) {
 		});
 		if (requestId !== assistantRequestId || !currentUser) return;
 		assistantPrompt.value = "";
-		renderAssistantResult(message, result.answer, result.sources, false, result.action_requests);
+		renderAssistantResult(message, result.answer, result.sources, false, result.action_requests, result.calendar_event_drafts);
 	} catch (error) {
 		if (requestId !== assistantRequestId || !currentUser) return;
 		if (error instanceof ApiError && error.statusCode === 401) {
@@ -551,10 +705,10 @@ function connectionButton(label, onClick, disabled = false, className = "seconda
 function renderGoogleConnection() {
 	// Show connection state without exposing OAuth tokens or provider credentials.
 	const destinations = [
-		["calendar-connection-state", "calendar-connection-actions"],
-		["drive-connection-state", "drive-connection-actions"],
+		["calendar-connection-state", "calendar-connection-actions", "calendar"],
+		["drive-connection-state", "drive-connection-actions", "drive"],
 	];
-	for (const [stateId, actionsId] of destinations) {
+	for (const [stateId, actionsId, service] of destinations) {
 		const state = document.getElementById(stateId);
 		const actions = document.getElementById(actionsId);
 		actions.replaceChildren();
@@ -589,16 +743,33 @@ function renderGoogleConnection() {
 			actions.append(connectionButton("Disconnect", () => void disconnectGoogle(), false, "quiet-button"));
 			continue;
 		}
-		state.textContent = `Connected as ${googleConnection.account_email || "Google account"}. Access is read-only.`;
+		if (service === "drive" && googleConnection.drive_scope_missing) {
+			state.textContent = "Reconnect Google to allow P3 to list documents in your Drive.";
+			actions.append(connectionButton("Grant Drive access", () => {
+				window.location.assign("/google/oauth/start");
+			}));
+			continue;
+		}
+		if (service === "calendar" && googleConnection.calendar_scope_missing) {
+			state.textContent = `Connected as ${googleConnection.account_email || "Google account"}. Read access works; reconnect to let P3 add events you confirm.`;
+			actions.append(connectionButton("Grant event access", () => {
+				window.location.assign("/google/oauth/start");
+			}));
+			continue;
+		}
+		state.textContent = service === "calendar"
+			? `Connected as ${googleConnection.account_email || "Google account"}. P3 adds events only after you confirm.`
+			: `Connected as ${googleConnection.account_email || "Google account"}. Access is read-only.`;
 		actions.append(connectionButton("Disconnect", () => void disconnectGoogle(), false, "quiet-button"));
 	}
-	const pickerState = document.getElementById("picker-state");
-	pickerButton.disabled = !googleConnection?.connected || googleConnection?.needs_reconnect || !googleConnection?.picker_configured;
-	if (!googleConnection?.oauth_configured) pickerState.textContent = "Google connection is not set up in this local app yet.";
-	else if (!googleConnection.picker_configured) pickerState.textContent = "Drive Picker is not configured. Calendar can still be connected.";
-	else if (googleConnection.needs_reconnect) pickerState.textContent = "Reconnect Google before choosing a document.";
-	else if (!googleConnection.connected) pickerState.textContent = "Connect Google Drive to choose a document. You can open only files selected through Picker.";
-	else pickerState.textContent = "Choose a Google Doc. Selected documents are stored for this P3 account only.";
+	const driveReady = Boolean(
+		googleConnection?.connected
+		&& !googleConnection.needs_reconnect
+		&& !googleConnection.drive_scope_missing
+	);
+	openDriveChooserButton.disabled = !driveReady;
+	refreshDriveFilesButton.disabled = !driveReady || driveFilesLoading;
+	driveChooserMoreButton.disabled = driveFilesLoading;
 	renderCalendar();
 }
 
@@ -611,7 +782,10 @@ async function loadGoogleStatus() {
 	} catch (error) {
 		googleConnection = null;
 		renderGoogleConnection();
-		displayApiError(error, document.getElementById("calendar-message"));
+		const target = window.location.hash === "#documents"
+			? document.getElementById("documents-message")
+			: document.getElementById("calendar-message");
+		displayApiError(error, target);
 		return null;
 	}
 }
@@ -619,11 +793,15 @@ async function loadGoogleStatus() {
 async function disconnectGoogle() {
 	// Request removal of only the current user's Google connection.
 	try {
-		const pickerConfigured = Boolean(googleConnection?.picker_configured);
 		const oauthConfigured = Boolean(googleConnection?.oauth_configured);
 		const result = await api("/google/disconnect", { method: "POST" });
 		clearGoogleViews();
-		googleConnection = { oauth_configured: oauthConfigured, picker_configured: pickerConfigured, connected: false };
+		googleConnection = {
+			oauth_configured: oauthConfigured,
+			picker_configured: false,
+			picker_disabled_reason: "Google Picker stays disabled; P3 uses a server-side Drive chooser.",
+			connected: false,
+		};
 		renderGoogleConnection();
 		const message = window.location.hash === "#documents"
 			? document.getElementById("documents-message")
@@ -727,10 +905,117 @@ function renderDriveDocuments() {
 		const actions = document.createElement("div");
 		actions.className = "document-row-actions";
 		actions.append(connectionButton("Open", () => void openDriveDocument(file.file_id), false, "quiet-button"));
+		actions.append(connectionButton("Remove", () => void removeDriveFile(file.file_id), false, "quiet-button"));
 		row.append(copy, actions);
 		list.append(row);
 	}
 	empty.hidden = driveDocuments.length > 0;
+}
+
+function renderAvailableDriveDocuments() {
+	// Show Drive metadata returned by the server-side read-only Google connection.
+	const list = document.getElementById("drive-chooser-list");
+	const empty = document.getElementById("drive-chooser-empty");
+	const state = document.getElementById("drive-chooser-load-state");
+	list.replaceChildren();
+	const selectedIds = new Set(driveDocuments.map((file) => file.file_id));
+	for (const file of availableDriveDocuments) {
+		const row = document.createElement("li");
+		const copy = document.createElement("div");
+		copy.className = "document-row-copy";
+		const title = document.createElement("strong");
+		title.textContent = file.name;
+		const modified = document.createElement("span");
+		modified.className = "document-source";
+		const date = file.modified_time ? new Date(file.modified_time) : null;
+		modified.textContent = date && !Number.isNaN(date.getTime())
+			? `Modified ${date.toLocaleDateString()}`
+			: "Google Docs";
+		copy.append(title, modified);
+		const actions = document.createElement("div");
+		actions.className = "document-row-actions";
+		const alreadySelected = selectedIds.has(file.file_id);
+		actions.append(connectionButton(
+			alreadySelected ? "Added to P3" : "Add to P3",
+			() => void savePickedFile(file.file_id),
+			alreadySelected || driveFilesLoading,
+			alreadySelected ? "quiet-button" : "secondary-button",
+		));
+		row.append(copy, actions);
+		list.append(row);
+	}
+	state.textContent = driveFilesLoading
+		? "Loading Google Docs…"
+		: `${availableDriveDocuments.length} ${availableDriveDocuments.length === 1 ? "document" : "documents"}`;
+	const emptyTitle = empty.querySelector("strong");
+	const emptyDescription = empty.querySelector("p");
+	if (driveChooserQuery) {
+		emptyTitle.textContent = "No matching Google Docs";
+		emptyDescription.textContent = "Try another document name or clear your search.";
+	} else {
+		emptyTitle.textContent = "No Google Docs found";
+		emptyDescription.textContent = "No Google Docs are available in this Drive account.";
+	}
+	empty.hidden = !driveChooserDialog.open || driveFilesLoading || availableDriveDocuments.length > 0;
+	driveChooserMoreButton.hidden = !driveFilesNextPageToken;
+	driveChooserMoreButton.disabled = driveFilesLoading;
+	refreshDriveFilesButton.disabled = !googleConnection?.connected
+		|| googleConnection.needs_reconnect
+		|| googleConnection.drive_scope_missing
+		|| driveFilesLoading;
+}
+
+async function loadAvailableDriveDocuments({ append = false } = {}) {
+	// List Drive Docs through the backend; the browser receives metadata, never OAuth credentials.
+	if (
+		!currentUser
+		|| !googleConnection?.connected
+		|| googleConnection.needs_reconnect
+		|| googleConnection.drive_scope_missing
+	) {
+		availableDriveDocuments = [];
+		driveFilesLoading = false;
+		renderAvailableDriveDocuments();
+		return;
+	}
+	const requestId = ++availableDriveRequestId;
+	driveFilesLoading = true;
+	setMessage(document.getElementById("drive-chooser-status"), "");
+	renderAvailableDriveDocuments();
+	try {
+		const parameters = new URLSearchParams();
+		if (driveChooserQuery) parameters.set("q", driveChooserQuery);
+		if (append && driveFilesNextPageToken) parameters.set("page_token", driveFilesNextPageToken);
+		const query = parameters.toString();
+		const result = await api(`/google/drive/available-files${query ? `?${query}` : ""}`);
+		if (requestId !== availableDriveRequestId || !currentUser || !googleConnection?.connected) return;
+		const incoming = Array.isArray(result.items) ? result.items : [];
+		availableDriveDocuments = append
+			? [...new Map([...availableDriveDocuments, ...incoming].map((file) => [file.file_id, file])).values()]
+			: incoming;
+		driveFilesNextPageToken = typeof result.next_page_token === "string" ? result.next_page_token : null;
+	} catch (error) {
+		if (requestId !== availableDriveRequestId) return;
+		if (!append) availableDriveDocuments = [];
+		displayGoogleError(error, document.getElementById("drive-chooser-status"));
+	} finally {
+		if (requestId === availableDriveRequestId) {
+			driveFilesLoading = false;
+			renderAvailableDriveDocuments();
+		}
+	}
+}
+
+function openDriveChooser() {
+	// Refresh the list each time so recently created Docs are available to choose.
+	if (openDriveChooserButton.disabled) return;
+	driveChooserQuery = "";
+	driveFilesNextPageToken = null;
+	availableDriveDocuments = [];
+	document.getElementById("drive-chooser-search").value = "";
+	driveChooserDialog.showModal();
+	document.getElementById("drive-chooser-search").focus();
+	void loadAvailableDriveDocuments();
 }
 
 async function loadDocuments() {
@@ -766,6 +1051,7 @@ async function loadDocuments() {
 		if (requestId !== documentRequestId || !currentUser) return;
 		driveDocuments = result.items;
 		renderDriveDocuments();
+		if (driveChooserDialog.open) await loadAvailableDriveDocuments();
 	} catch (error) {
 		if (requestId === documentRequestId) displayGoogleError(error, message);
 	}
@@ -915,67 +1201,33 @@ function openDriveDocument(fileId) {
 	return openDocumentDetail("Loading Google Doc…", "Your Google Drive", () => api(`/google/drive/files/${encodeURIComponent(fileId)}`));
 }
 
-async function loadPickerScript() {
-	// Load Google's Picker library only when the user explicitly starts selection.
-	if (window.google?.picker && window.gapi?.load) return;
-	if (!pickerScriptPromise) {
-		pickerScriptPromise = new Promise((resolve, reject) => {
-			const script = document.createElement("script");
-			script.src = "https://apis.google.com/js/api.js";
-			script.async = true;
-			script.onload = () => resolve();
-			script.onerror = () => reject(new Error("Google Picker could not be loaded."));
-			document.head.append(script);
-		});
-	}
-	await pickerScriptPromise;
-	await new Promise((resolve, reject) => {
-		window.gapi.load("picker", { callback: resolve, onerror: reject, timeout: 10000, ontimeout: reject });
-	});
-}
-
 async function savePickedFile(fileId) {
-	// Persist a selected Drive file through the authenticated backend flow.
+	// Persist only the chosen file ID; the backend verifies it with the connected account.
+	const message = document.getElementById("documents-message");
+	if (!currentUser || !googleConnection?.connected) return;
 	try {
-		await api("/google/drive/files", { method: "POST", body: JSON.stringify({ file_id: fileId }) });
-		setMessage(document.getElementById("documents-message"), "Google Doc added to your P3 workspace.");
+		await api("/google/drive/files", {
+			method: "POST",
+			body: JSON.stringify({ file_id: fileId }),
+		});
+		setMessage(message, "Google Doc added to this P3 account.");
 		await loadDocuments();
 	} catch (error) {
-		displayGoogleError(error, document.getElementById("documents-message"));
+		displayGoogleError(error, message);
 	}
 }
 
-pickerButton.addEventListener("click", async () => {
-	if (!googleConnection?.connected || googleConnection?.needs_reconnect || !googleConnection?.picker_configured) return;
-	pickerButton.disabled = true;
+async function removeDriveFile(fileId) {
+	// Remove only this Google file's inclusion in the signed-in P3 account.
+	const message = document.getElementById("documents-message");
 	try {
-		const status = await api("/google/status");
-		const tokenResult = await api("/google/picker-token", { method: "POST" });
-		pickerTokenInMemory = tokenResult.access_token;
-		await loadPickerScript();
-		const tokenForPicker = pickerTokenInMemory;
-		const picker = new window.google.picker.PickerBuilder()
-			.setAppId(status.project_number)
-			.setDeveloperKey(status.picker_api_key)
-			.setOAuthToken(tokenForPicker)
-			.addView(new window.google.picker.DocsView(window.google.picker.ViewId.DOCS).setMimeTypes("application/vnd.google-apps.document"))
-			.setCallback((data) => {
-				pickerTokenInMemory = null;
-				if (data.action === window.google.picker.Action.PICKED) {
-					const selected = data.docs?.[0];
-					if (selected?.id) void savePickedFile(selected.id);
-				}
-			})
-			.build();
-		pickerTokenInMemory = null;
-		picker.setVisible(true);
+		await api(`/google/drive/files/${encodeURIComponent(fileId)}`, { method: "DELETE" });
+		setMessage(message, "Google Doc removed from this P3 account.");
+		await loadDocuments();
 	} catch (error) {
-		pickerTokenInMemory = null;
-		displayGoogleError(error, document.getElementById("documents-message"));
-	} finally {
-		pickerButton.disabled = !googleConnection?.connected || googleConnection?.needs_reconnect || !googleConnection?.picker_configured;
+		displayGoogleError(error, message);
 	}
-});
+}
 
 async function routeToCurrentPage(shouldFocus = true) {
 	// Select one page from the URL and load only the data that page needs.
@@ -1029,12 +1281,39 @@ async function initialize() {
 		await loadCsrfToken();
 		const result = await api("/auth/me");
 		csrfToken = result.csrf_token;
-		const oauthResult = new URLSearchParams(window.location.search).get("google");
+		const query = new URLSearchParams(window.location.search);
+		const oauthResult = query.get("google");
 		if (["connected", "cancelled", "error"].includes(oauthResult)) {
+			const oauthReason = query.get("reason");
 			const messages = {
 				connected: "Google account connected.",
 				cancelled: "Google authorization was canceled. No Google account was connected.",
-				error: "Google could not connect. Check the setup guide and try again.",
+				error: ({
+					invalid_client: "Google rejected the OAuth client. Check that the client ID and fresh client secret in .env belong to the same Web client, then restart P3.",
+					invalid_grant: "Google rejected the sign-in code. Start Connect Google again and finish in the same browser tab. If it repeats, check the OAuth redirect URI.",
+					invalid_request: "Google rejected the OAuth request. Check the OAuth Web client and its redirect URI in Google Cloud.",
+					invalid_scope: "Google rejected the requested Calendar or Drive permissions. Check the consent screen scopes in Google Cloud.",
+					unauthorized_client: "This Google OAuth client is not allowed to complete the request. Check its type and consent-screen test-user configuration.",
+					oauth_not_configured: "Google OAuth settings are missing in .env. Add them and restart P3.",
+					invalid_or_expired_state: "The P3 sign-in session expired during Google authorization. Start Connect Google again and complete it in the same browser tab.",
+					invalid_callback: "Google returned an incomplete authorization response. Start Connect Google again.",
+					missing_code: "Google did not return an authorization code. Start Connect Google again.",
+					calendar_scope_missing: "Google did not grant permission to view and add events on your primary calendar. Reconnect and approve the Calendar permission.",
+					drive_scope_missing: "Google did not grant read-only Drive access. Reconnect and approve the requested Drive permission.",
+					calendar_and_drive_scopes_missing: "Google did not grant the requested Calendar and read-only Drive permissions. Reconnect and approve both permissions.",
+					identity_scope_missing: "Google did not grant the sign-in identity permission P3 needs. Reconnect and approve basic Google sign-in identity access.",
+					invalid_token_response: "Google returned an incomplete token response. Check the local OAuth client setup and try again.",
+					userinfo_failed: "Google sign-in completed but P3 could not verify the Google account. Try again and check the local network connection.",
+					invalid_userinfo: "Google sign-in did not include the account identifier P3 needs. Try connecting again.",
+					missing_refresh_token: "Google did not provide offline access for future Calendar and Drive reads. Reconnect and approve access when prompted.",
+					token_exchange_failed: "P3 could not exchange the Google sign-in code. Check the client secret, redirect URI, and local server logs.",
+					tls_certificate_verification_failed: "P3 could not verify Google's TLS certificate. Restart P3 so it can use the macOS system CA certificates, then retry.",
+					google_network_error: "P3 could not reach Google securely. Check the internet connection, DNS, or firewall, then retry.",
+					provider_response_invalid: "P3 received an unreadable response from Google. Check the local server logs and retry.",
+					token_persistence_failed: "P3 could not save the Google connection. Check the local database and server logs, then retry.",
+					callback_failed: "P3 could not finish the Google connection. Check the local server logs for a safe stage and reason code.",
+					provider_error: "Google rejected the connection. Check the local server log for a safe OAuth reason code, then retry.",
+				})[oauthReason] || "Google could not connect. Check the local server log for a safe OAuth reason code, then try again.",
 			};
 			setMessage(appMessage, messages[oauthResult], oauthResult === "error");
 			window.history.replaceState(null, "", `${window.location.pathname}#calendar`);
@@ -1127,6 +1406,24 @@ document.getElementById("document-search-form").addEventListener("submit", (even
 	event.preventDefault();
 	void loadDocuments();
 });
+openDriveChooserButton.addEventListener("click", openDriveChooser);
+document.getElementById("close-drive-chooser").addEventListener("click", () => driveChooserDialog.close());
+driveChooserDialog.addEventListener("click", (event) => {
+	if (event.target === driveChooserDialog) driveChooserDialog.close();
+});
+document.getElementById("drive-chooser-search-form").addEventListener("submit", (event) => {
+	event.preventDefault();
+	driveChooserQuery = document.getElementById("drive-chooser-search").value.trim();
+	driveFilesNextPageToken = null;
+	availableDriveDocuments = [];
+	void loadAvailableDriveDocuments();
+});
+refreshDriveFilesButton.addEventListener("click", () => {
+	driveFilesNextPageToken = null;
+	availableDriveDocuments = [];
+	void loadAvailableDriveDocuments();
+});
+driveChooserMoreButton.addEventListener("click", () => void loadAvailableDriveDocuments({ append: true }));
 document.getElementById("access-request-form").addEventListener("submit", async (event) => {
 	event.preventDefault();
 	const form = event.currentTarget;

@@ -119,7 +119,8 @@ defines HTTP routes. The modules below separate sensitive responsibilities:
 * `rate_limit.py` implements the PostgreSQL-backed five-turn-per-UTC-minute
   assistant limit.
 * `accounts.py` manages synthetic accounts and role assignment.
-* `google.py` handles per-user, read-only Calendar/Drive integration.
+* `google.py` handles per-user Calendar/Drive access, read views, and
+  user-confirmed Calendar event creation.
 
 The remaining modules are operational helpers: `seed_demo_accounts.py` creates
 approved local users, `provision_user.py` creates a safe database role,
@@ -179,13 +180,17 @@ download URL from becoming an ACL bypass.
 
 Google is optional and disabled until local credentials are configured.
 `google.py` validates the signed OAuth state, stores encrypted tokens per P3
-user, and exposes read-only Calendar and selected Drive operations. Calendar
-uses the narrow read-only scope. Drive files are selected through Picker and
-are rechecked against the current P3 user before plain text is returned.
+user, and exposes Calendar and Drive operations. Calendar reads and user-
+confirmed event creation are limited to the user's primary calendar. The Drive
+chooser lists Docs with the restricted read-only `drive.readonly` scope; only
+selected files are bound to the P3 user and opened by Company X. Google Picker
+remains disabled so no access token is sent to browser JavaScript.
 
-The backend does not create, edit, share, or delete Google data. Disconnect
+The backend creates Calendar events only after a separate user confirmation.
+It does not edit, share, or delete Google data. Disconnect
 removes the current user's stored connection and selected-file references.
-Tokens never enter browser JavaScript, prompts, audit events, or source files.
+Access/refresh tokens never enter browser JavaScript, prompts, audit events,
+or source files.
 
 ## 9. Assistant request flow
 
@@ -201,16 +206,22 @@ Prompt textarea
   -> app.js renders text
 ```
 
-`GET /assistant/status` reveals only whether the assistant is available. The
-ask endpoint accepts one message of at most 2,000 characters and rejects extra
+`GET /assistant/status` reveals whether the assistant is available and whether
+separately gated Google tools are available to this user; it exposes no
+credentials. The ask endpoint accepts one message of at most 2,000 characters and rejects extra
 JSON fields. The provider receives neither the session cookie, CSRF token,
 database settings, API key, user ID, nor role list.
 
-The model has no SQL, shell, filesystem, web, Google, or arbitrary write tool.
-Its four normal tools are authorized ticket search/detail and authorized
-document search/detail. Each tool name, JSON shape, UUID/query length, call
-count, output size, and total request size is checked again by the backend.
-There are at most three provider round trips and six tool calls. No
+The model has no SQL, shell, filesystem, web, or arbitrary write tool. Its four
+core tools are authorized ticket search/detail and synthetic-document
+search/detail. Four Google Docs and Calendar tools are separately
+server-gated and remain off until private-content sharing has been reviewed
+and approved. Google Docs tools search, list, and read only identity-bound
+selected files; search returns bounded excerpts and rechecks Google access. The
+Calendar tool requires the exact explicit
+ISO date range in the user message. Each tool name, JSON shape, identifier,
+date range, call count, output size, and total request size is checked again by
+the backend. There are at most three provider round trips and six tool calls. No
 conversation history is persisted. A no-evidence result becomes a fixed
 no-evidence answer, and model-generated citations are not trusted.
 
@@ -246,6 +257,8 @@ Alembic revisions in `backend/migrations/versions/` build the schema in order:
 5. Assistant audit event categories.
 6. Access requests, approvals, executions, and temporary user grants.
 7. Shared PostgreSQL assistant rate limiting.
+8. Google selection identity binding and assistant Google read audit categories.
+9. Assistant Google Docs search audit category.
 
 Migrations are additive or guarded when possible. The app does not silently
 create tables. Database operations use PostgreSQL parameters and explicit

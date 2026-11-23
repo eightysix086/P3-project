@@ -87,13 +87,20 @@ the backend independently checks permissions and ticket scope.
 
 Google is optional. If local Google credentials are not configured, the
 Calendar and Documents pages say so and do not simulate a connection. After
-setup, Calendar is read-only and Google Docs can be opened only after the
-signed-in P3 user selects them through Picker. See
+setup, Calendar access is scoped to that P3 user's connected Google account.
+Events are created only after you review and confirm a draft; reconnect Google
+to grant event creation access. OAuth tokens remain server-side and encrypted.
+The Documents page uses a server-side Drive chooser; only Docs selected in
+Company X enter assistant retrieval.
+Previously selected files are read only when bound to the same currently
+connected Google identity. See
 [Google Calendar and Drive setup](google-integrations.md).
 
-The app has no public sign-up, account deletion, password recovery, semantic
-RAG, or persistent assistant memory. The optional stateless assistant remains
-disabled for live provider calls by default. Authorized reviewers can inspect
+The app has no public sign-up, account deletion, password recovery, vector
+embeddings, or persistent assistant memory. The optional stateless assistant remains
+disabled for live provider calls by default. Private Google Docs and Calendar
+content are separately excluded from the provider until documented and
+approved. Authorized reviewers can inspect
 minimized security events by correlation ID; account change audit records
 remain in their existing table. Administrator-created passwords are returned
 once and are not added to the local seeded-account credentials file.

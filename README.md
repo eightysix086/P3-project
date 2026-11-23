@@ -2,11 +2,13 @@
 
 P3 is a fictional-company support demo using synthetic users, tickets, and
 documents. It has local password login, server-side role permissions,
-role-scoped document access, an optional read-only Google Calendar/Drive
-connection, synthetic demo-account management, and an optional read-only
-OpenAI assistant. Assistant provider calls are disabled by default and require
-an explicit server-side opt-in; public registration, calendar/file writes,
-and ticket status changes are not enabled. A narrow human-reviewed workflow
+role-scoped document access, optional Google Calendar/Drive connections,
+synthetic demo-account management, and an optional assistant backed by a local
+Ollama model by default. Assistant provider calls
+are disabled in new `.env` files until the local model is installed and an
+explicit server-side switch is enabled; public registration, arbitrary file
+writes, and ticket status changes are not enabled. Calendar event creation is
+limited to a reviewed draft and explicit confirmation. A narrow human-reviewed workflow
 can grant temporary access to one synthetic document.
 
 ## Local setup for all group members
@@ -104,39 +106,59 @@ display name, password, email, or synthetic-account flag from the browser.
 Ticket status changes remain disabled and fail closed in the API for every
 role. Ten synthetic documents live in PostgreSQL and are protected by
 backend-enforced role grants for listing, search, details, and downloads.
-Google Calendar is read-only. Google Docs can be selected with Picker and
-viewed as plain text; selected files are scoped to the signed-in P3 user.
-Google remains optional until local credentials are configured. Account
+Google Calendar and Drive connections belong to individual P3 users. OAuth
+tokens remain server-side and encrypted. The assistant retrieves bounded
+chunks only from Docs selected in Company X, and drafts Calendar events for
+user confirmation before creating them. Calendar event creation requires the
+user to reconnect Google and grant the event scope. Account
 creation, role changes, activation changes, authentication, retrieval, and
 approval events are audited. The restricted audit view filters minimized
 events by correlation ID. Application routes do not edit or delete these rows,
 but a database owner or compromised database credential could; retention is
-unresolved. Account deletion, password recovery, semantic RAG, and assistant
-memory are not implemented.
+unresolved. Account deletion, password recovery, vector embeddings, and
+assistant memory are not implemented; current Google Docs retrieval uses fresh
+title and lexical chunk matching rather than a persistent vector index.
 
 See [Authentication and Ticket API](docs/authentication-and-tickets.md),
 [Database Migrations](docs/database-migrations.md),
 [Google Calendar and Drive setup](docs/google-integrations.md), and the
 [Local Demo Guide](docs/demo-guide.md) for role-specific steps and API details.
 
-## Optional OpenAI assistant
+## Optional local AI assistant
 
-The read-only assistant is disabled by default. The app starts without an API
-key, and the test runner always disables live calls. Do not enable it until
-provider data sharing and API costs have been explicitly approved. After that
-approval, configure `OPENAI_API_KEY` only in the ignored server-side `.env`,
-set `ASSISTANT_LIVE_ENABLED=true`, and restart the API. Never place the key in
-browser code, `tests/.env.test`, `.env.example`, or Git. See the
+The assistant uses a local Ollama model by default, so prompts and selected
+Google Doc excerpts stay on this computer and there are no per-token API
+charges. Install Ollama from [ollama.com/download](https://ollama.com/download),
+then download the configured model with `ollama pull qwen3.5:9b`. In the ignored
+`.env`, set `ASSISTANT_LIVE_ENABLED=true` to enable the local assistant. To let
+it answer from Docs explicitly selected in P3, also set
+`ASSISTANT_GOOGLE_DOCS_ENABLED=true`; set
+`ASSISTANT_GOOGLE_CALENDAR_ENABLED=true` when Calendar context and event
+drafting are wanted. Restart the API after changing settings. Event creation
+also requires reconnecting Google and approving the owned-calendar event scope;
+each proposed event still waits for a confirmation click.
+
+The optional OpenAI provider remains available by setting
+`ASSISTANT_PROVIDER=openai` and configuring `OPENAI_API_KEY` in ignored `.env`.
+That provider may incur charges and sends prompts plus retrieved excerpts to
+OpenAI, so keep it disabled unless that data flow and billing are approved.
+Never put provider keys in browser code, `tests/.env.test`, `.env.example`, or
+Git. The Documents page uses a server-side Drive chooser; OAuth access tokens
+stay on the server. Listing all Drive Docs requires the restricted read-only
+`drive.readonly` scope. See the
 [Phase 3 assistant and privacy notes](docs/phase3-llm-assistant.md) for the
-model choice, data sent to OpenAI, retention limits, and tests.
+retrieval boundaries, provider configuration, and limitations.
 
 The assistant has a PostgreSQL-backed atomic fixed-window limit of five turns
 per user per UTC-aligned minute, shared across API processes using the same
 database. The limit is an abuse control, not a provider-token or spending
 ceiling, and fixed-window boundary bursts are possible. The app sends one turn
 at a time and does not persist conversations. Retrieval uses PostgreSQL text
-search without vectors. A conditional assistant tool can only submit an
-access request when the user explicitly asks and includes one document UUID;
-a human must review it before any permission change. See the
+search without vectors. Selected Google Docs use on-demand title and lexical
+chunk retrieval; P3 does not persist an embeddings index. Calendar reads and
+event proposals use the connected primary calendar; event writes require user
+confirmation. A conditional assistant tool can only submit an access request
+when the user explicitly asks and includes one document UUID; a human must
+review it before any permission change. See the
 [final report](docs/final-report.md) for the final security review and known
 limitations.

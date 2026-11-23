@@ -66,7 +66,7 @@ app.include_router(assistant_router)
 async def disable_private_api_caching(request: Request, call_next):
     """Handle the disable private api caching operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     correlation_id = None
-    if request.url.path.startswith(("/retrieval/", "/assistant/", "/access-requests", "/admin/approvals", "/admin/audit")) or request.url.path.startswith("/auth/"):
+    if request.url.path.startswith(("/retrieval/", "/assistant/", "/google/calendar/events", "/access-requests", "/admin/approvals", "/admin/audit")) or request.url.path.startswith("/auth/"):
         correlation_id = uuid4()
         request.state.correlation_id = correlation_id
     response = await call_next(request)
