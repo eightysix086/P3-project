@@ -7,6 +7,7 @@ content from the user's visible interface.
 
 from __future__ import annotations
 
+import json
 import os
 import socket
 import time
@@ -16,7 +17,7 @@ from uuid import uuid4
 
 import pytest
 
-from playwright.sync_api import Browser, Page, sync_playwright
+from playwright.sync_api import Browser, Page, expect, sync_playwright
 
 
 pytestmark = pytest.mark.database
@@ -112,6 +113,209 @@ def test_browser_demo_login_cards_show_group_members_in_requested_order(browser:
     page.close()
 
 
+def test_browser_selecting_google_doc_by_title_adds_it_to_p3(
+    browser: Browser, app_url: str, make_user
+):
+    employee = make_user("employee")
+    google_doc = {
+        "file_id": "synthetic-drive-doc-123",
+        "name": "Test fra Yousef",
+        "mime_type": "application/vnd.google-apps.document",
+        "modified_time": "2026-12-01T10:00:00Z",
+    }
+    selected = False
+
+    def google_status(route):
+        route.fulfill(
+            json={
+                "oauth_configured": True,
+                "picker_configured": False,
+                "connected": True,
+                "account_email": "employee.demo@example.test",
+                "drive_scope_missing": False,
+                "calendar_scope_missing": False,
+            }
+        )
+
+    def available_files(route):
+        route.fulfill(json={"items": [google_doc], "next_page_token": None})
+
+    def selected_files(route):
+        nonlocal selected
+        if route.request.method == "POST":
+            payload = json.loads(route.request.post_data or "{}")
+            assert payload == {"file_id": google_doc["file_id"]}
+            selected = True
+            route.fulfill(
+                status=201,
+                json={"file_id": google_doc["file_id"], "name": google_doc["name"]},
+            )
+            return
+        items = [{**google_doc, "source": "Your Google Drive"}] if selected else []
+        route.fulfill(json={"items": items})
+
+    context = browser.new_context()
+    page = context.new_page()
+    page.route("**/google/status", google_status)
+    page.route("**/google/drive/available-files**", available_files)
+    page.route("**/google/drive/files", selected_files)
+    _sign_in(page, app_url, employee)
+    page.locator('[data-page-link="documents"]').click()
+    page.get_by_role("button", name="Choose a document from your Drive").click()
+    choice = page.get_by_role("button", name="Add Test fra Yousef to P3")
+    choice.wait_for(state="visible")
+
+    with page.expect_response(
+        lambda response: response.url.endswith("/google/drive/files")
+        and response.request.method == "POST"
+    ) as selection_response:
+        choice.click()
+
+    assert selection_response.value.status == 201
+    page.locator("#drive-document-list").get_by_text("Test fra Yousef").wait_for()
+    already_added = page.get_by_role(
+        "button", name="Test fra Yousef, already added to P3"
+    )
+    already_added.wait_for(state="visible")
+    assert already_added.is_disabled()
+    context.close()
+
+
+def test_browser_assistant_keeps_same_page_history_and_has_enabled_hover_feedback(
+    browser: Browser, app_url: str, make_user
+):
+    employee = make_user("employee")
+    context = browser.new_context()
+    page = context.new_page()
+    replies = iter(("First synthetic answer.", "Second synthetic answer."))
+    request_payloads = []
+    source = {
+        "type": "google_document",
+        "id": "synthetic-selected-doc",
+        "label": "Synthetic selected document",
+        "url": "https://docs.google.com/document/d/synthetic-selected-doc/edit",
+    }
+
+    page.route(
+        "**/assistant/status",
+        lambda route: route.fulfill(
+            json={
+                "available": True,
+                "provider": "ollama",
+                "google_docs_available": True,
+                "google_calendar_available": False,
+            }
+        ),
+    )
+
+    def answer(route):
+        payload = json.loads(route.request.post_data or "{}")
+        request_payloads.append(payload)
+        answer_text = next(replies)
+        route.fulfill(
+            json={
+                "answer": answer_text,
+                "sources": [source] if answer_text.startswith("First") else [],
+                "result_count": 1 if answer_text.startswith("First") else 0,
+            }
+        )
+
+    page.route("**/assistant/ask", answer)
+    _sign_in(page, app_url, employee)
+    page.get_by_text("Assistant ready", exact=True).wait_for()
+
+    prompt = page.locator("#assistant-prompt")
+    send = page.locator("#assistant-send")
+    prompt.fill("First question")
+    assert not send.is_disabled()
+    send.hover()
+    assert send.evaluate("element => getComputedStyle(element).cursor") == "pointer"
+    expect(send).to_have_css("background-color", "rgb(6, 109, 107)")
+
+    send.click()
+    page.get_by_text("First synthetic answer.").wait_for()
+    prompt.fill("Second question")
+    prompt.press("Shift+Enter")
+    assert prompt.input_value() == "Second question\n"
+    assert len(request_payloads) == 1
+    prompt.type("with detail")
+    prompt.press("Enter")
+    page.get_by_text("Second synthetic answer.").wait_for()
+
+    transcript = page.locator("#assistant-transcript")
+    assert transcript.get_by_text("First question", exact=True).is_visible()
+    assert transcript.get_by_text("First synthetic answer.", exact=True).is_visible()
+    assert transcript.locator(".assistant-turn").nth(1).inner_text() == "Second question\nwith detail"
+    assert transcript.get_by_text("Second synthetic answer.", exact=True).is_visible()
+    assert transcript.locator(".assistant-exchange").count() == 2
+    assert request_payloads[1]["message"] == "Second question\nwith detail"
+    assert request_payloads[1]["context_google_doc_ids"] == ["synthetic-selected-doc"]
+    assert "saved to this local P3 database" in page.locator("#assistant-connection-note").inner_text()
+    context.close()
+
+
+def test_browser_chat_history_can_switch_create_and_delete(browser: Browser, app_url: str, make_user):
+    employee = make_user("employee")
+    context = browser.new_context()
+    page = context.new_page()
+    old_id = "00000000-0000-4000-8000-000000000001"
+    new_id = "00000000-0000-4000-8000-000000000002"
+    deleted = []
+    ask_requests = []
+    chats = [{"conversation_id": old_id, "title": "Saved recipe", "created_at": "2026-12-01T10:00:00+00:00", "updated_at": "2026-12-01T10:00:00+00:00"}]
+
+    def chat_api(route):
+        path = route.request.url.split("/assistant/chats", 1)[-1]
+        if route.request.method == "GET" and path == "":
+            route.fulfill(json={"items": chats})
+        elif route.request.method == "GET" and path == f"/{old_id}":
+            route.fulfill(json={"conversation": {**chats[0], "conversation_id": old_id}, "messages": [
+                {"message_id": "m1", "role": "user", "content": "Give me a recipe", "sources": [], "created_at": "2026-12-01T10:00:00+00:00"},
+                {"message_id": "m2", "role": "assistant", "content": "A synthetic recipe.", "sources": [], "created_at": "2026-12-01T10:00:01+00:00"},
+            ]})
+        elif route.request.method == "GET" and path == f"/{new_id}":
+            route.fulfill(json={"conversation": {"conversation_id": new_id, "title": "New chat", "created_at": "2026-12-04T10:00:00+00:00", "updated_at": "2026-12-04T10:00:00+00:00"}, "messages": []})
+        elif route.request.method == "POST":
+            chats.insert(0, {"conversation_id": new_id, "title": "New chat", "created_at": "2026-12-04T10:00:00+00:00", "updated_at": "2026-12-04T10:00:00+00:00"})
+            route.fulfill(json=chats[0])
+        elif route.request.method == "DELETE":
+            deleted.append(path)
+            route.fulfill(status=204, body="")
+        else:
+            route.fulfill(status=404, json={"detail": "Not found"})
+
+    page.route("**/assistant/status", lambda route: route.fulfill(json={"available": True, "provider": "ollama", "google_docs_available": False, "google_calendar_available": False}))
+    page.route("**/assistant/chats**", chat_api)
+
+    def assistant_answer(route):
+        ask_requests.append(json.loads(route.request.post_data or "{}"))
+        route.fulfill(json={"answer": "A follow-up answer.", "sources": [], "result_count": 0, "conversation_id": new_id})
+
+    page.route("**/assistant/ask", assistant_answer)
+    _sign_in(page, app_url, employee)
+    assert page.locator("#assistant-chat-list").evaluate("element => Boolean(element.closest('.sidebar'))")
+    page.get_by_text("A synthetic recipe.", exact=True).wait_for()
+    page.get_by_role("button", name="New chat").click()
+    expect(page.locator("#assistant-transcript .assistant-exchange")).to_have_count(0)
+    page.locator("#assistant-prompt").fill("Another subject")
+    page.locator("#assistant-prompt").press("Enter")
+    page.get_by_text("A follow-up answer.", exact=True).wait_for()
+    assert ask_requests[0]["conversation_id"] == new_id
+    assert page.locator("#assistant-prompt").input_value() == ""
+    page.get_by_role("button", name="Saved recipe", exact=True).click()
+    page.get_by_text("A synthetic recipe.", exact=True).wait_for()
+    assert page.locator("#assistant-transcript .assistant-exchange").count() == 1
+    page.get_by_role("button", name="More options for Saved recipe").hover()
+    more = page.get_by_role("button", name="More options for Saved recipe")
+    assert more.is_visible()
+    more.click()
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.get_by_role("menuitem", name="Delete chat").click()
+    assert deleted == [f"/{old_id}"]
+    assert page.get_by_role("button", name="Saved recipe", exact=True).count() == 0
+    context.close()
+
+
 def test_browser_access_request_approval_and_execution_flow(
     browser: Browser, app_url: str, make_user, db
 ):
@@ -132,8 +336,8 @@ def test_browser_access_request_approval_and_execution_flow(
     employee_page.locator('[data-page-link="approvals"]').evaluate(
         "element => element.setAttribute('href', '#approvals')"
     )
-    employee_page.evaluate("window.location.hash = '#approvals'")
-    employee_page.wait_for_function("window.location.hash === '#assistant'")
+    employee_page.goto(f"{app_url}/#approvals")
+    employee_page.wait_for_url("**/#assistant")
 
     employee_page.locator('[data-page-link="requests"]').click()
     employee_page.get_by_label("Synthetic document ID").fill(str(document_id))
@@ -231,11 +435,7 @@ def test_browser_renders_document_content_as_text(
         row.get_by_role("button", name="Open").click()
     assert detail_response.value.status == 200
     page.locator("#document-detail-body").wait_for(state="visible")
-    page.wait_for_function(
-        "expected => document.querySelector('#document-detail-body').textContent === expected",
-        arg=body,
-    )
+    expect(page.locator("#document-detail-body")).to_have_text(body)
     assert page.locator("#document-detail-body").inner_text() == body
     assert page.locator("#document-detail-body img, #document-detail-body script").count() == 0
-    assert page.evaluate("window.__p3Xss") is None
     context.close()

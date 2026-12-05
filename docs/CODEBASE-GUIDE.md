@@ -152,8 +152,8 @@ The main roles are:
   documents.
 * Support: read/comment on tickets assigned or explicitly designated to that
   support user, and read five shared documents.
-* Administrator: read all tickets, read all ten documents, and manage
-  synthetic accounts. Administrator ticket comments are not enabled.
+* Administrator: read and comment on all tickets, assign them to active
+  Support accounts, read all ten documents, and manage synthetic accounts.
 * Human approver: review pending access requests and minimized audit events,
   with no general ticket or document access.
 
@@ -164,6 +164,11 @@ Creation sets the authenticated creator/owner on the server. Employee queries
 filter by owner; Support queries filter by assignee or an explicit support
 grant; Administrator queries have all-ticket read permission. The API never
 trusts an owner, role, or status supplied by the browser.
+
+Ticket assignment requires an administrator permission and CSRF token, checks
+the selected account's active Support role in PostgreSQL, clears stale Support
+designations when assignment changes, and writes an append-only assignment
+audit row.
 
 Ticket and comment text is untrusted plain text. The browser renders it as
 text, and database queries use parameters instead of string-built SQL.
@@ -192,6 +197,13 @@ removes the current user's stored connection and selected-file references.
 Access/refresh tokens never enter browser JavaScript, prompts, audit events,
 or source files.
 
+When `ASSISTANT_GOOGLE_CALENDAR_ENABLED=true`, calendar-related assistant
+questions read the current user's primary calendar before model synthesis.
+The default window is the next 30 days; explicit ISO date ranges are bounded
+to 93 days. The backend may retrieve up to 50 events and passes at most 10
+summaries to the model. A scheduling request can retain the separately
+confirmed event-draft flow.
+
 ## 9. Assistant request flow
 
 ```text
@@ -218,12 +230,17 @@ search/detail. Four Google Docs and Calendar tools are separately
 server-gated and remain off until private-content sharing has been reviewed
 and approved. Google Docs tools search, list, and read only identity-bound
 selected files; search returns bounded excerpts and rechecks Google access. The
-Calendar tool requires the exact explicit
-ISO date range in the user message. Each tool name, JSON shape, identifier,
-date range, call count, output size, and total request size is checked again by
-the backend. There are at most three provider round trips and six tool calls. No
-conversation history is persisted. A no-evidence result becomes a fixed
-no-evidence answer, and model-generated citations are not trusted.
+Calendar context is fetched before model synthesis for calendar-related
+questions, with a default 30-day window or an explicit ISO range bounded to 93
+days. Each tool name, JSON shape, identifier, date range, call count, output
+size, and total request size is checked again by the backend. There are at
+most three provider round trips and six tool calls. Assistant conversations
+and visible user/assistant messages are stored in owner-scoped PostgreSQL tables;
+the UI lists, switches, and deletes chats. At most eight stored messages and
+6,000 characters are added as conversation context, and source-backed replies
+are checked against current resource permissions before reuse. A no-evidence
+result becomes a fixed no-evidence answer, and
+model-generated citations are not trusted.
 
 The optional fifth proposal tool can create a pending request for one
 document UUID when the user explicitly asks for access. It cannot grant access.

@@ -2,10 +2,44 @@
   "version": "0.2.0",
   "configurations": [
     {
+      "name": "P3: Start Docker Demo (optional)",
+      "type": "debugpy",
+      "request": "launch",
+      "python": "${workspaceFolder}/.venv/bin/python",
+      "module": "app.compose_demo",
+      "args": ["start"],
+      "cwd": "${workspaceFolder}/backend",
+      "console": "integratedTerminal",
+      "justMyCode": true,
+      "windows": {
+        "python": "${workspaceFolder}\\.venv\\Scripts\\python.exe"
+      },
+      "postDebugTask": "P3: Stop Docker Database",
+      "serverReadyAction": {
+        "pattern": "Uvicorn running on (http://127\\.0\\.0\\.1:8000)",
+        "uriFormat": "%s",
+        "action": "openExternally"
+      }
+    },
+    {
+      "name": "P3: Stop Docker Demo (optional)",
+      "type": "debugpy",
+      "request": "launch",
+      "python": "${workspaceFolder}/.venv/bin/python",
+      "module": "app.compose_demo",
+      "args": ["stop"],
+      "cwd": "${workspaceFolder}/backend",
+      "console": "integratedTerminal",
+      "justMyCode": true,
+      "windows": {
+        "python": "${workspaceFolder}\\.venv\\Scripts\\python.exe"
+      }
+    },
+    {
       "name": "P3: Inspect local database",
       "type": "debugpy",
       "request": "launch",
-      "python": "${command:python.interpreterPath}",
+      "python": "${workspaceFolder}/.venv/bin/python",
       "module": "app.inspect_local_database",
       "cwd": "${workspaceFolder}/backend",
       "envFile": "${workspaceFolder}/.env",
@@ -16,13 +50,16 @@
         "PYTHONPATH": "${workspaceFolder}/backend"
       },
       "console": "integratedTerminal",
-      "justMyCode": true
+      "justMyCode": true,
+      "windows": {
+        "python": "${workspaceFolder}\\.venv\\Scripts\\python.exe"
+      }
     },
     {
       "name": "P3: Prepare local PostgreSQL",
       "type": "debugpy",
       "request": "launch",
-      "python": "${command:python.interpreterPath}",
+      "python": "${workspaceFolder}/.venv/bin/python",
       "module": "app.setup_local_postgres",
       "cwd": "${workspaceFolder}/backend",
       "envFile": "${workspaceFolder}/.env",
@@ -31,13 +68,16 @@
         "PYTHONPATH": "${workspaceFolder}/backend"
       },
       "console": "integratedTerminal",
-      "justMyCode": true
+      "justMyCode": true,
+      "windows": {
+        "python": "${workspaceFolder}\\.venv\\Scripts\\python.exe"
+      }
     },
     {
       "name": "P3: Apply database migration",
       "type": "debugpy",
       "request": "launch",
-      "python": "${command:python.interpreterPath}",
+      "python": "${workspaceFolder}/.venv/bin/python",
       "module": "alembic",
       "args": ["upgrade", "head"],
       "cwd": "${workspaceFolder}/backend",
@@ -49,13 +89,16 @@
         "PYTHONPATH": "${workspaceFolder}/backend"
       },
       "console": "integratedTerminal",
-      "justMyCode": true
+      "justMyCode": true,
+      "windows": {
+        "python": "${workspaceFolder}\\.venv\\Scripts\\python.exe"
+      }
     },
     {
       "name": "P3: Install backend requirements",
       "type": "debugpy",
       "request": "launch",
-      "python": "${command:python.interpreterPath}",
+      "python": "${workspaceFolder}/.venv/bin/python",
       "module": "pip",
       "args": ["install", "-r", "requirements.txt"],
       "cwd": "${workspaceFolder}/backend",
@@ -64,13 +107,16 @@
         "PYTHONPATH": "${workspaceFolder}/backend"
       },
       "console": "integratedTerminal",
-      "justMyCode": true
+      "justMyCode": true,
+      "windows": {
+        "python": "${workspaceFolder}\\.venv\\Scripts\\python.exe"
+      }
     },
     {
       "name": "P3: Prepare demo accounts",
       "type": "debugpy",
       "request": "launch",
-      "python": "${command:python.interpreterPath}",
+      "python": "${workspaceFolder}/.venv/bin/python",
       "module": "app.seed_demo_accounts",
       "args": ["--target", "p3_dev", "--env-file", "${workspaceFolder}/.env"],
       "cwd": "${workspaceFolder}/backend",
@@ -82,13 +128,16 @@
         "PYTHONPATH": "${workspaceFolder}/backend"
       },
       "console": "integratedTerminal",
-      "justMyCode": true
+      "justMyCode": true,
+      "windows": {
+        "python": "${workspaceFolder}\\.venv\\Scripts\\python.exe"
+      }
     },
     {
       "name": "P3: Run application",
       "type": "debugpy",
       "request": "launch",
-      "python": "${command:python.interpreterPath}",
+      "python": "${workspaceFolder}/.venv/bin/python",
       "module": "app.vscode_runner",
       "cwd": "${workspaceFolder}/backend",
       "envFile": "${workspaceFolder}/.env",
@@ -105,6 +154,9 @@
         "pattern": "Uvicorn running on (http://127\\.0\\.0\\.1:8000)",
         "uriFormat": "%s",
         "action": "openExternally"
+      },
+      "windows": {
+        "python": "${workspaceFolder}\\.venv\\Scripts\\python.exe"
       }
     }
   ]

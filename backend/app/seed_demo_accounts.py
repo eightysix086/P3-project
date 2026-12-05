@@ -1,8 +1,9 @@
 """Create the three synthetic local demo accounts from public fixed credentials.
 
-The command requires an explicit ``--target p3_dev`` and refuses non-loopback
-hosts, any other database, a wrong PostgreSQL port, and privileged DB roles.
-It never creates accounts in p3_test and never changes an existing password.
+The command requires an explicit ``--target p3_dev`` and refuses remote hosts,
+any other database, unexpected PostgreSQL ports, and privileged DB roles. The
+``--compose`` option selects only the separately published loopback Docker
+port. It never creates accounts in p3_test and never changes an existing password.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ PUBLIC_CREDENTIALS_PATH = ROOT / "demo-accounts.public.json"
 LOCAL_CREDENTIALS_PATH = ROOT / "p3-demo-credentials.local.json"
 TARGET_DATABASE = "p3_dev"
 TARGET_PORT = 5433
+COMPOSE_TARGET_PORT = 55432
 ALLOWED_DATABASE_HOSTS = {"127.0.0.1", "localhost", "::1"}
 DATABASE_ENV_KEYS = {
     "POSTGRES_DB",
@@ -128,7 +130,9 @@ def _load_demo_credentials() -> dict[str, str]:
     }
 
 
-def _validate_target_settings(target: str, settings: Mapping[str, str]) -> None:
+def _validate_target_settings(
+    target: str, settings: Mapping[str, str], *, compose: bool = False
+) -> None:
     """Internal helper for the validate target settings step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     if target != TARGET_DATABASE:
         raise RuntimeError("Demo seeding requires an explicit --target p3_dev.")
@@ -139,9 +143,16 @@ def _validate_target_settings(target: str, settings: Mapping[str, str]) -> None:
     try:
         port = int(settings.get("DATABASE_PORT", ""))
     except ValueError as error:
-        raise RuntimeError("DATABASE_PORT must be the local demo PostgreSQL port 5433.") from error
-    if port != TARGET_PORT:
-        raise RuntimeError("Demo seeding is restricted to PostgreSQL port 5433.")
+        expected_port = COMPOSE_TARGET_PORT if compose else TARGET_PORT
+        raise RuntimeError(
+            f"DATABASE_PORT must be the selected local demo PostgreSQL port {expected_port}."
+        ) from error
+    expected_port = COMPOSE_TARGET_PORT if compose else TARGET_PORT
+    if port != expected_port:
+        raise RuntimeError(
+            f"Demo seeding is restricted to PostgreSQL port {expected_port} "
+            "for the selected local setup."
+        )
     if not settings.get("POSTGRES_USER") or not settings.get("POSTGRES_PASSWORD"):
         raise RuntimeError("Local PostgreSQL application-role credentials are required.")
 
@@ -238,10 +249,11 @@ def prepare_demo_accounts(
     *,
     settings: Mapping[str, str] | None = None,
     connection_factory=None,
+    compose: bool = False,
 ) -> dict[str, int]:
     """Create missing approved demo accounts and leave matching rows untouched."""
     settings = settings if settings is not None else os.environ
-    _validate_target_settings(target, settings)
+    _validate_target_settings(target, settings, compose=compose)
     credentials = _load_demo_credentials()
     connection_factory = connection_factory or connect_local_database
 
@@ -318,13 +330,20 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="Optional local .env path; only database fields are loaded.",
     )
+    parser.add_argument(
+        "--compose",
+        action="store_true",
+        help="Select the isolated Compose database on loopback port 55432.",
+    )
     args = parser.parse_args(argv)
     try:
         settings = _load_env_file(args.env_file) if args.env_file else dict(os.environ)
         for key in DATABASE_ENV_KEYS:
             if key in settings:
                 os.environ[key] = settings[key]
-        result = prepare_demo_accounts(args.target, settings=settings)
+        result = prepare_demo_accounts(
+            args.target, settings=settings, compose=args.compose
+        )
     except (OSError, RuntimeError, ValueError, psycopg.Error) as error:
         print(f"Demo account setup refused or failed: {error}", file=sys.stderr)
         return 1

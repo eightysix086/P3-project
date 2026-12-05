@@ -179,6 +179,18 @@ def db():
                 (created_users, created_users),
             )
             connection.execute(
+                """DELETE FROM ticket_assignment_audit_events
+                   WHERE actor_user_id = ANY(%s)
+                      OR previous_support_user_id = ANY(%s)
+                      OR new_support_user_id = ANY(%s)
+                      OR ticket_id IN (
+                          SELECT ticket_id FROM tickets
+                          WHERE owner_user_id = ANY(%s) OR created_by_user_id = ANY(%s)
+                             OR assignee_user_id = ANY(%s)
+                      )""",
+                (created_users, created_users, created_users, created_users, created_users, created_users),
+            )
+            connection.execute(
                 "DELETE FROM ticket_support_user_grants "
                 "WHERE support_user_id = ANY(%s) OR designated_by_user_id = ANY(%s)",
                 (created_users, created_users),

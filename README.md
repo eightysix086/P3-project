@@ -3,21 +3,44 @@
 P3 is a fictional-company support demo using synthetic users, tickets, and
 documents. It has local password login, server-side role permissions,
 role-scoped document access, optional Google Calendar/Drive connections,
-synthetic demo-account management, and an optional assistant backed by a local
-Ollama model by default. Assistant provider calls
-are disabled in new `.env` files until the local model is installed and an
-explicit server-side switch is enabled; public registration, arbitrary file
-writes, and ticket status changes are not enabled. Calendar event creation is
-limited to a reviewed draft and explicit confirmation. A narrow human-reviewed workflow
-can grant temporary access to one synthetic document.
+synthetic demo-account management, and an optional assistant backed by local
+Ollama. Assistant provider calls and Google content are disabled by default;
+OpenAI is an optional provider that may incur charges. Public registration,
+arbitrary file writes, and ticket status changes are not enabled. Calendar
+event creation is limited to a reviewed draft and explicit confirmation. A
+narrow human-reviewed workflow can grant temporary access to one synthetic
+document.
 
-## Local setup for all group members
+## Recommended setup: local PostgreSQL
 
-Each member has an independent local PostgreSQL database. GitHub shares the
-code and the intentionally public synthetic demo credentials below; it does
-not synchronize database rows. The app requires PostgreSQL on loopback port
-5433 and Python 3.12. Do not use real/customer data or expose the demo server
-to the internet.
+Each group member keeps a separate local database. GitHub shares code and the
+intentionally public synthetic demo credentials, not database rows. This
+workflow uses the same PostgreSQL 18 release and repository migrations on
+Windows and macOS. Each database stays local; Git does not synchronize rows.
+This avoids machine-specific full database backups and does not require Docker
+or WSL. The test database `p3_test` remains separate.
+
+Prerequisites: local PostgreSQL 18, VS Code, Python 3.12, and the Python/Python
+Debugger extensions. Follow the [native PostgreSQL setup](#native-postgresql-setup)
+below. Each member applies the same schema migrations and synthetic account
+seed to their own local `p3_dev` database. Do not copy or restore another
+member's database backup; encrypted Google OAuth tokens are tied to the
+originating local session secret.
+
+Docker Compose remains an optional alternative. It has a separate PostgreSQL
+volume on port `55432`; on Windows, Docker Desktop may require WSL 2. See
+[development-foundation.md](docs/development-foundation.md) if the group later
+chooses that route. Five Server/Live Server serves static files only; use the
+**P3: Run application** profile to start FastAPI. Keep the demo bound to
+localhost, use synthetic data, and do not restore another member's database
+backup. Member-specific Google OAuth tokens are encrypted with that local
+installation's session key and do not transfer correctly.
+
+## Native PostgreSQL setup
+
+Use this setup on Windows or macOS. It keeps the application and database
+local, while migrations and the guarded seed process make the schema and demo
+accounts consistent across group members.
 
 1. Clone this repository: `git clone https://github.com/eightysix086/P3-project.git`,
    then open the cloned folder in VS Code.
@@ -126,25 +149,32 @@ See [Authentication and Ticket API](docs/authentication-and-tickets.md),
 
 ## Optional local AI assistant
 
-The assistant uses a local Ollama model by default, so prompts and selected
-Google Doc excerpts stay on this computer and there are no per-token API
-charges. Install Ollama from [ollama.com/download](https://ollama.com/download),
-then download the configured model with `ollama pull qwen3.5:9b`. In the ignored
-`.env`, set `ASSISTANT_LIVE_ENABLED=true` to enable the local assistant. To let
-it answer from Docs explicitly selected in P3, also set
+The assistant provider is configured for local Ollama by default, but calls
+remain disabled until explicitly enabled. Ollama runs on the developer's host;
+download `qwen3.5:9b` there with `ollama pull qwen3.5:9b`. For the native
+**P3: Run application** profile, set assistant flags in ignored root `.env`;
+for **P3: Start Docker Demo**, set them in ignored `.env.compose`. The Docker
+Demo profile runs FastAPI on the host and reaches host Ollama through its
+loopback address. In the environment file used by the selected profile, set
+`ASSISTANT_LIVE_ENABLED=true` to enable local calls. To let the assistant
+answer from Docs explicitly selected in P3, also set
 `ASSISTANT_GOOGLE_DOCS_ENABLED=true`; set
-`ASSISTANT_GOOGLE_CALENDAR_ENABLED=true` when Calendar context and event
-drafting are wanted. Restart the API after changing settings. Event creation
-also requires reconnecting Google and approving the owned-calendar event scope;
+`ASSISTANT_GOOGLE_CALENDAR_ENABLED=true` to enable Calendar context. Restart
+the corresponding VS Code profile after changing settings. Calendar questions
+read the signed-in user's primary calendar for the next 30 days by default, or
+an explicitly requested ISO date range (up to 93 days). Event creation also
+requires reconnecting Google and approving the owned-calendar event scope;
 each proposed event still waits for a confirmation click.
 
 The optional OpenAI provider remains available by setting
-`ASSISTANT_PROVIDER=openai` and configuring `OPENAI_API_KEY` in ignored `.env`.
-That provider may incur charges and sends prompts plus retrieved excerpts to
-OpenAI, so keep it disabled unless that data flow and billing are approved.
-Never put provider keys in browser code, `tests/.env.test`, `.env.example`, or
-Git. The Documents page uses a server-side Drive chooser; OAuth access tokens
-stay on the server. Listing all Drive Docs requires the restricted read-only
+`ASSISTANT_PROVIDER=openai` and configuring `OPENAI_API_KEY` in ignored
+`.env.compose` (Docker Demo) or native `.env` (P3: Run application). That
+provider may incur charges and sends the
+question plus authorized excerpts to OpenAI. Leave assistant calls disabled
+unless the team explicitly approves the data flow and billing. Never put
+provider keys in browser code, `tests/.env.test`, example files, or Git. The
+Documents page uses a server-side Drive chooser; OAuth access tokens stay on
+the server. Listing all Drive Docs requires the restricted read-only
 `drive.readonly` scope. See the
 [Phase 3 assistant and privacy notes](docs/phase3-llm-assistant.md) for the
 retrieval boundaries, provider configuration, and limitations.
@@ -152,8 +182,11 @@ retrieval boundaries, provider configuration, and limitations.
 The assistant has a PostgreSQL-backed atomic fixed-window limit of five turns
 per user per UTC-aligned minute, shared across API processes using the same
 database. The limit is an abuse control, not a provider-token or spending
-ceiling, and fixed-window boundary bursts are possible. The app sends one turn
-at a time and does not persist conversations. Retrieval uses PostgreSQL text
+ceiling, and fixed-window boundary bursts are possible. Assistant chats and
+visible user/assistant messages are stored in the local PostgreSQL database,
+scoped to the signed-in user, and can be deleted from the chat list. Up to four
+recent exchanges are supplied as bounded context in follow-up turns; chats are
+not shared between accounts. Retrieval uses PostgreSQL text
 search without vectors. Selected Google Docs use on-demand title and lexical
 chunk retrieval; P3 does not persist an embeddings index. Calendar reads and
 event proposals use the connected primary calendar; event writes require user

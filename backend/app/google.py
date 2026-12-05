@@ -308,7 +308,10 @@ def list_selected_google_docs_for_user(user: dict[str, Any]) -> dict[str, Any]:
 
 
 def search_selected_google_docs_for_user(
-    user: dict[str, Any], query: str
+    user: dict[str, Any],
+    query: str,
+    *,
+    selected_file_ids: set[str] | None = None,
 ) -> dict[str, Any]:
     """Retrieve relevant overlapping chunks from this user's selected Docs.
 
@@ -323,15 +326,31 @@ def search_selected_google_docs_for_user(
         for term in dict.fromkeys(re.findall(r"[\w'-]{2,}", query.casefold()))
         if term not in GOOGLE_DOC_SEARCH_STOP_WORDS
     ]
-    if not terms:
+    # A follow-up may refer to a previously cited document in another language,
+    # so context-scoped retrieval can still use the bounded document excerpt.
+    if not terms and selected_file_ids is None:
         return {"items": [], "result_count": 0}
 
     selected_docs = list_selected_google_docs_for_user(user)["items"]
+    if selected_file_ids is not None:
+        # Conversation context is only a hint from the browser. Restrict it to
+        # documents the signed-in user still has selected right now.
+        selected_docs = [
+            item for item in selected_docs if item["file_id"] in selected_file_ids
+        ]
     ranked_selections: list[tuple[float, dict[str, str]]] = []
     query_terms = set(terms)
+    normalized_query = " ".join(re.findall(r"[\w'-]+", query.casefold()))
     for selection in selected_docs:
+        normalized_title = " ".join(
+            re.findall(r"[\w'-]+", selection["title"].casefold())
+        )
         title_terms = set(re.findall(r"[\w'-]{2,}", selection["title"].casefold()))
-        title_overlap = len(query_terms & title_terms) / max(1, len(query_terms))
+        title_overlap = (
+            1.0
+            if normalized_title and normalized_title in normalized_query
+            else len(query_terms & title_terms) / max(1, len(query_terms))
+        )
         ranked_selections.append((title_overlap, selection))
     ranked_selections.sort(key=lambda item: (-item[0], item[1]["title"].casefold()))
 
@@ -382,6 +401,24 @@ def search_selected_google_docs_for_user(
             if coverage or title_overlap >= 0.60:
                 scored_chunks.append((score, position, chunk))
         if not scored_chunks:
+            if selected_file_ids is None:
+                continue
+            # The browser only supplies ids from an earlier assistant citation.
+            # They are revalidated against this user's current Drive selection
+            # above. When lexical matching fails (for example English question,
+            # Danish document), use a small excerpt from that cited source so
+            # the local model can resolve the follow-up in context.
+            selected_chunks = sorted(chunks, key=lambda item: item[0])[:2]
+            if not selected_chunks:
+                continue
+            excerpt = " â€¦ ".join(chunk for _, chunk in selected_chunks)
+            excerpt = excerpt[: MAX_ASSISTANT_DOC_SEARCH_EXCERPT * 2]
+            matches.append((0.0, {
+                "file_id": document["file_id"],
+                "title": document["title"][:200],
+                "excerpt": excerpt,
+                "source_url": document["source_url"],
+            }))
             continue
 
         scored_chunks.sort(key=lambda item: (-item[0], item[1]))

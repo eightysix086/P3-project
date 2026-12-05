@@ -24,12 +24,18 @@ const ticketList = document.getElementById("ticket-list");
 const ticketEmpty = document.getElementById("ticket-empty");
 const ticketLoadState = document.getElementById("ticket-load-state");
 const ticketDetail = document.getElementById("ticket-detail");
+const ticketCreatePanel = document.getElementById("ticket-create-panel");
+const ticketCreateForm = document.getElementById("ticket-create-form");
+const ticketAssignmentForm = document.getElementById("ticket-assignment-form");
+const ticketAssignee = document.getElementById("ticket-assignee");
 const commentForm = document.getElementById("comment-form");
 const commentBody = document.getElementById("comment-body");
 const assistantForm = document.getElementById("assistant-form");
 const assistantPrompt = document.getElementById("assistant-prompt");
 const assistantSend = document.getElementById("assistant-send");
 const assistantTranscript = document.getElementById("assistant-transcript");
+const assistantChatList = document.getElementById("assistant-chat-list");
+const newAssistantChatButton = document.getElementById("new-assistant-chat");
 const assistantConnectionNote = document.getElementById("assistant-connection-note");
 const pageNames = ["assistant", "tickets", "calendar", "documents", "requests", "approvals", "audit"];
 const openDriveChooserButton = document.getElementById("open-drive-chooser");
@@ -40,7 +46,10 @@ const driveChooserMoreButton = document.getElementById("drive-chooser-more");
 let csrfToken = "";
 let currentUser = null;
 let tickets = [];
+let assignableSupportUsers = [];
+let supportUsersLoaded = false;
 let selectedTicketId = null;
+let selectedTicketAssigneeId = null;
 let detailRequestId = 0;
 let calendarRequestId = 0;
 let documentRequestId = 0;
@@ -50,6 +59,9 @@ let ticketsRequestId = 0;
 let assistantAvailable = false;
 let assistantBusy = false;
 let assistantRequestId = 0;
+let assistantGoogleContextDocIds = [];
+let assistantChats = [];
+let activeAssistantChatId = null;
 let calendarEvents = [];
 let calendarLoading = false;
 let googleConnection = null;
@@ -138,6 +150,18 @@ function showAuthenticated(user, landOnAssistant = false) {
 	assistantPrompt.disabled = false;
 	assistantBusy = false;
 	const userPermissions = new Set(user.permissions || []);
+	supportUsersLoaded = false;
+	ticketCreatePanel.hidden = !userPermissions.has("ticket.create.own");
+	const ticketScopeDescription = document.getElementById("ticket-scope-description");
+	if (userPermissions.has("ticket.create.own")) {
+		ticketScopeDescription.textContent = "You can create tickets and read or comment on tickets you own. Support sees your ticket only when it is assigned or designated to a Support account.";
+	} else if (userPermissions.has("ticket.read.assigned")) {
+		ticketScopeDescription.textContent = "You can read and comment on tickets assigned or explicitly designated to your Support account. New employee tickets are not automatically assigned.";
+	} else if (userPermissions.has("ticket.read.all")) {
+		ticketScopeDescription.textContent = "Administrators can view and comment on all tickets, and assign them to active Support accounts. Ticket status changes remain disabled.";
+	} else {
+		ticketScopeDescription.textContent = "This account has no ticket permissions.";
+	}
 	for (const link of document.querySelectorAll("[data-permission-link]")) {
 		link.hidden = !userPermissions.has(link.dataset.permissionLink);
 	}
@@ -149,6 +173,8 @@ function showAuthenticated(user, landOnAssistant = false) {
 	document.getElementById("user-avatar").textContent = initials || "U";
 	if (landOnAssistant || !pageNames.includes(window.location.hash.slice(1))) replaceRoute("assistant");
 	void loadAssistantStatus();
+	void loadAssistantChats();
+	if (userPermissions.has("ticket.assign")) void loadAssignableSupportUsers();
 	void routeToCurrentPage(false);
 }
 
@@ -156,10 +182,14 @@ function clearTicketView() {
 	// Remove ticket data and form state when the account changes or logs out.
 	tickets = [];
 	selectedTicketId = null;
+	selectedTicketAssigneeId = null;
+	ticketCreateForm.reset();
 	ticketList.replaceChildren();
 	ticketDetail.hidden = true;
 	commentForm.hidden = true;
 	commentForm.reset();
+	ticketAssignmentForm.hidden = true;
+	ticketAssignmentForm.reset();
 	setMessage(ticketMessage, "");
 	ticketLoadState.textContent = "";
 	ticketEmpty.hidden = true;
@@ -197,6 +227,10 @@ function showLogin(message = "") {
 	document.getElementById("assistant-prompt").value = "";
 	assistantPrompt.disabled = false;
 	assistantRequestId += 1;
+	assistantGoogleContextDocIds = [];
+	assistantChats = [];
+	activeAssistantChatId = null;
+	assistantChatList.replaceChildren();
 	assistantAvailable = false;
 	assistantBusy = false;
 	assistantTranscript.replaceChildren();
@@ -252,7 +286,7 @@ function setAssistantAvailability(available, googleDocsAvailable = false, google
 			: provider === "openai"
 				? "This request and authorized Company X excerpts may be sent to OpenAI."
 				: "The configured AI provider may receive this request and authorized excerpts.";
-		assistantConnectionNote.textContent = `${providerNote}${sharingNote}${excludedNote} P3 does not save chat history.`;
+		assistantConnectionNote.textContent = `${providerNote}${sharingNote}${excludedNote} Your chats are saved to this local P3 database and are visible only to your account. Delete a chat to remove its messages.`;
 	}
 	assistantPrompt.disabled = assistantBusy;
 	assistantSend.disabled = !available || assistantBusy || !assistantPrompt.value.trim();
@@ -277,8 +311,10 @@ async function loadAssistantStatus() {
 }
 
 function renderAssistantResult(message, answer, sources, loading = false, actionRequests = [], calendarEventDrafts = []) {
-	// Rebuild the transcript from trusted display fields using text nodes, not HTML.
-	assistantTranscript.replaceChildren();
+	// Render stored and current conversation text with safe text sinks.
+	const pendingExchange = loading ? null : assistantTranscript.querySelector(".assistant-exchange.is-loading");
+	const exchange = document.createElement("div");
+	exchange.className = `assistant-exchange${loading ? " is-loading" : ""}`;
 	const question = document.createElement("div");
 	question.className = "assistant-turn";
 	question.textContent = message;
@@ -413,8 +449,147 @@ function renderAssistantResult(message, answer, sources, loading = false, action
 			reply.append(card);
 		}
 	}
-	assistantTranscript.append(question, reply);
+	exchange.append(question, reply);
+	if (pendingExchange) pendingExchange.replaceWith(exchange);
+	else assistantTranscript.append(exchange);
 	assistantTranscript.scrollTop = assistantTranscript.scrollHeight;
+}
+
+function renderAssistantChats() {
+	closeAssistantChatMenus();
+	assistantChatList.replaceChildren();
+	if (!assistantChats.length) {
+		const empty = document.createElement("p");
+		empty.className = "assistant-chat-empty";
+		empty.textContent = "Your conversations will appear here.";
+		assistantChatList.append(empty);
+		return;
+	}
+	for (const chat of assistantChats) {
+		const row = document.createElement("div");
+		row.className = "assistant-chat-row";
+		row.setAttribute("role", "listitem");
+		const open = document.createElement("button");
+		open.type = "button";
+		open.className = "assistant-chat-open";
+		open.textContent = chat.title || "New chat";
+		open.setAttribute("aria-current", String(chat.conversation_id === activeAssistantChatId));
+		open.addEventListener("click", () => void openAssistantChat(chat.conversation_id));
+		const actions = document.createElement("div");
+		actions.className = "assistant-chat-actions";
+		const more = document.createElement("button");
+		more.type = "button";
+		more.className = "assistant-chat-more";
+		more.textContent = "⋯";
+		more.setAttribute("aria-label", `More options for ${chat.title || "new chat"}`);
+		more.setAttribute("aria-haspopup", "menu");
+		more.setAttribute("aria-expanded", "false");
+		const menu = document.createElement("div");
+		menu.className = "assistant-chat-menu";
+		menu.setAttribute("role", "menu");
+		menu.hidden = true;
+		const remove = document.createElement("button");
+		remove.type = "button";
+		remove.setAttribute("role", "menuitem");
+		remove.textContent = "Delete chat";
+		remove.addEventListener("click", () => {
+			menu.hidden = true;
+			more.setAttribute("aria-expanded", "false");
+			void deleteAssistantChat(chat.conversation_id);
+		});
+		more.addEventListener("click", () => {
+			const willOpen = menu.hidden;
+			closeAssistantChatMenus();
+			menu.hidden = !willOpen;
+			more.setAttribute("aria-expanded", String(willOpen));
+		});
+		menu.append(remove);
+		actions.append(more, menu);
+		row.append(open, actions);
+		assistantChatList.append(row);
+	}
+}
+
+function closeAssistantChatMenus() {
+	for (const more of assistantChatList.querySelectorAll(".assistant-chat-more")) {
+		more.setAttribute("aria-expanded", "false");
+		const menu = more.parentElement.querySelector(".assistant-chat-menu");
+		if (menu) menu.hidden = true;
+	}
+}
+
+async function loadAssistantChats() {
+	if (!currentUser) return;
+	try {
+		const result = await api("/assistant/chats");
+		if (!currentUser) return;
+		assistantChats = Array.isArray(result.items) ? result.items : [];
+		renderAssistantChats();
+		if (assistantChats.length) await openAssistantChat(assistantChats[0].conversation_id);
+		else await createAssistantChat();
+	} catch (error) {
+		if (error instanceof ApiError && error.statusCode === 401) displayApiError(error);
+		else setMessage(appMessage, "Your saved chats could not be loaded.", true);
+	}
+}
+
+async function createAssistantChat() {
+	if (!currentUser || assistantBusy) return;
+	try {
+		const chat = await api("/assistant/chats", { method: "POST", body: "{}" });
+		if (!currentUser) return;
+		assistantChats = [chat, ...assistantChats.filter((item) => item.conversation_id !== chat.conversation_id)];
+		activeAssistantChatId = chat.conversation_id;
+		assistantGoogleContextDocIds = [];
+		assistantTranscript.replaceChildren();
+		renderAssistantChats();
+		assistantPrompt.focus();
+	} catch (error) {
+		displayApiError(error);
+	}
+}
+
+async function openAssistantChat(conversationId) {
+	if (!currentUser || assistantBusy) return;
+	try {
+		const result = await api(`/assistant/chats/${encodeURIComponent(conversationId)}`);
+		if (!currentUser) return;
+		activeAssistantChatId = result.conversation.conversation_id;
+		assistantTranscript.replaceChildren();
+		assistantGoogleContextDocIds = [];
+		const messages = Array.isArray(result.messages) ? result.messages : [];
+		for (let index = 0; index < messages.length; index += 2) {
+			const question = messages[index];
+			const reply = messages[index + 1];
+			if (question?.role === "user" && reply?.role === "assistant") {
+				renderAssistantResult(question.content, reply.content, reply.sources);
+				const docIds = (reply.sources || []).filter((source) => source.type === "google_document").map((source) => source.id);
+				if (docIds.length) assistantGoogleContextDocIds = [...new Set(docIds)].slice(0, 3);
+			}
+		}
+		renderAssistantChats();
+	} catch (error) {
+		displayApiError(error);
+	}
+}
+
+async function deleteAssistantChat(conversationId) {
+	const chat = assistantChats.find((item) => item.conversation_id === conversationId);
+	if (!chat || !window.confirm(`Delete “${chat.title || "New chat"}” and its messages? This cannot be undone.`)) return;
+	try {
+		await api(`/assistant/chats/${encodeURIComponent(conversationId)}`, { method: "DELETE" });
+		assistantChats = assistantChats.filter((item) => item.conversation_id !== conversationId);
+		if (activeAssistantChatId === conversationId) {
+			activeAssistantChatId = null;
+			assistantTranscript.replaceChildren();
+			assistantGoogleContextDocIds = [];
+		}
+		renderAssistantChats();
+		if (!assistantChats.length) await createAssistantChat();
+		else if (activeAssistantChatId === null) await openAssistantChat(assistantChats[0].conversation_id);
+	} catch (error) {
+		displayApiError(error);
+	}
 }
 
 async function submitAssistantMessage(event) {
@@ -430,13 +605,33 @@ async function submitAssistantMessage(event) {
 	assistantPrompt.disabled = true;
 	renderAssistantResult(message, "Searching information you are authorized to access…", [], true);
 	try {
+		const assistantRequestPayload = { message, conversation_id: activeAssistantChatId };
+		if (assistantGoogleContextDocIds.length) {
+			assistantRequestPayload.context_google_doc_ids = assistantGoogleContextDocIds;
+		}
 		const result = await api("/assistant/ask", {
 			method: "POST",
-			body: JSON.stringify({ message }),
+			body: JSON.stringify(assistantRequestPayload),
 		});
 		if (requestId !== assistantRequestId || !currentUser) return;
+		activeAssistantChatId = result.conversation_id;
+		const returnedGoogleDocIds = Array.isArray(result.sources)
+			? result.sources
+				.filter((source) => source?.type === "google_document" && typeof source.id === "string")
+				.map((source) => source.id)
+			: [];
+		if (returnedGoogleDocIds.length) {
+			assistantGoogleContextDocIds = [...new Set(returnedGoogleDocIds)].slice(0, 3);
+		}
 		assistantPrompt.value = "";
 		renderAssistantResult(message, result.answer, result.sources, false, result.action_requests, result.calendar_event_drafts);
+		const saved = assistantChats.find((chat) => chat.conversation_id === activeAssistantChatId);
+		if (saved && saved.title === "New chat") {
+			saved.title = message.replace(/\s+/g, " ").trim().slice(0, 120) || "New chat";
+			saved.updated_at = new Date().toISOString();
+			assistantChats.sort((left, right) => right.updated_at.localeCompare(left.updated_at));
+			renderAssistantChats();
+		}
 	} catch (error) {
 		if (requestId !== assistantRequestId || !currentUser) return;
 		if (error instanceof ApiError && error.statusCode === 401) {
@@ -517,6 +712,18 @@ function renderTicketList() {
 		ticketList.append(item);
 	}
 	ticketEmpty.hidden = tickets.length > 0;
+	if (tickets.length === 0) {
+		const emptyDescription = ticketEmpty.querySelector("p");
+		if (currentUser?.permissions?.includes("ticket.create.own")) {
+			emptyDescription.textContent = "You have not created any tickets yet. Use the form above to open a support request.";
+		} else if (currentUser?.permissions?.includes("ticket.read.assigned")) {
+			emptyDescription.textContent = "No tickets are assigned or designated to your Support account yet.";
+		} else if (currentUser?.permissions?.includes("ticket.read.all")) {
+			emptyDescription.textContent = "There are no tickets in the system yet.";
+		} else {
+			emptyDescription.textContent = "This account does not have permission to read tickets.";
+		}
+	}
 }
 
 function renderComments(comments) {
@@ -559,10 +766,12 @@ async function selectTicket(ticketId) {
 	document.getElementById("ticket-description").replaceChildren();
 	document.getElementById("comment-list").replaceChildren();
 	commentForm.hidden = true;
+	ticketAssignmentForm.hidden = true;
 	setMessage(ticketMessage, "");
 	try {
 		const ticket = await api(`/tickets/${encodeURIComponent(ticketId)}`);
 		if (requestId !== detailRequestId || !currentUser) return;
+		selectedTicketAssigneeId = ticket.assignee_user_id || null;
 		document.getElementById("ticket-detail-title").textContent = `${ticket.ticket_number} · ${ticket.subject}`;
 		document.getElementById("ticket-meta").textContent = [ticket.owner_name, ticket.status.replaceAll("_", " "), formatDate(ticket.created_at)].filter(Boolean).join(" · ");
 		const heading = document.createElement("h3");
@@ -572,11 +781,59 @@ async function selectTicket(ticketId) {
 		document.getElementById("ticket-description").replaceChildren(heading, description);
 		renderComments(ticket.comments);
 		const permissions = new Set(currentUser.permissions || []);
-		commentForm.hidden = !permissions.has("ticket.comment.own") && !permissions.has("ticket.comment.assigned");
+		commentForm.hidden = !permissions.has("ticket.comment.own") && !permissions.has("ticket.comment.assigned") && !permissions.has("ticket.comment.all");
+		ticketAssignmentForm.hidden = !permissions.has("ticket.assign");
+		if (permissions.has("ticket.assign")) {
+			ticketAssignee.value = selectedTicketAssigneeId || "";
+			ticketAssignmentForm.querySelector('button[type="submit"]').disabled = !supportUsersLoaded;
+		}
 	} catch (error) {
 		if (requestId !== detailRequestId) return;
 		ticketDetail.hidden = true;
 		displayApiError(error, ticketMessage);
+	}
+}
+
+async function loadAssignableSupportUsers() {
+	try {
+		const result = await api("/tickets/assignable-support-users");
+		if (!currentUser?.permissions?.includes("ticket.assign")) return;
+		assignableSupportUsers = Array.isArray(result.items) ? result.items : [];
+		supportUsersLoaded = true;
+		ticketAssignee.replaceChildren(new Option("Unassigned", ""));
+		for (const supportUser of assignableSupportUsers) {
+			ticketAssignee.add(new Option(supportUser.display_name, supportUser.user_id));
+		}
+		if (selectedTicketId && !ticketDetail.hidden) {
+			ticketAssignee.value = selectedTicketAssigneeId || "";
+			ticketAssignmentForm.querySelector('button[type="submit"]').disabled = false;
+		}
+	} catch (_error) {
+		assignableSupportUsers = [];
+		supportUsersLoaded = false;
+		setMessage(ticketMessage, "Support accounts could not be loaded for assignment.", true);
+	}
+}
+
+async function submitTicketAssignment(event) {
+	event.preventDefault();
+	if (!currentUser?.permissions?.includes("ticket.assign") || !selectedTicketId) return;
+	const submit = ticketAssignmentForm.querySelector('button[type="submit"]');
+	submit.disabled = true;
+	const ticketId = selectedTicketId;
+	const supportUserId = ticketAssignee.value || null;
+	try {
+		await api(`/tickets/${encodeURIComponent(ticketId)}/assignment`, {
+			method: "PUT",
+			body: JSON.stringify({ support_user_id: supportUserId }),
+		});
+		setMessage(ticketMessage, supportUserId ? "Ticket assigned to Support." : "Ticket is now unassigned.");
+		await loadTickets();
+		await selectTicket(ticketId);
+	} catch (error) {
+		displayApiError(error, ticketMessage);
+	} finally {
+		submit.disabled = false;
 	}
 }
 
@@ -604,6 +861,33 @@ async function loadTickets() {
 		ticketLoadState.textContent = "";
 		if (error instanceof ApiError && error.statusCode === 403) setMessage(ticketMessage, "Ticket access is not enabled for this account.", true);
 		else displayApiError(error, ticketMessage);
+	}
+}
+
+async function submitTicketCreate(event) {
+	event.preventDefault();
+	if (!currentUser?.permissions?.includes("ticket.create.own")) return;
+	const submit = ticketCreateForm.querySelector('button[type="submit"]');
+	const subject = document.getElementById("ticket-subject").value.trim();
+	const description = document.getElementById("ticket-description-input").value.trim();
+	if (!subject || !description) return;
+	submit.disabled = true;
+	submit.textContent = "Creating ticket…";
+	setMessage(ticketMessage, "Submitting your ticket…");
+	try {
+		const created = await api("/tickets", {
+			method: "POST",
+			body: JSON.stringify({ subject, description }),
+		});
+		ticketCreateForm.reset();
+		await loadTickets();
+		await selectTicket(created.ticket_id);
+		setMessage(ticketMessage, `Ticket ${created.ticket_number} was created and is now visible in your list.`);
+	} catch (error) {
+		displayApiError(error, ticketMessage);
+	} finally {
+		submit.disabled = false;
+		submit.textContent = "Create ticket";
 	}
 }
 
@@ -932,16 +1216,22 @@ function renderAvailableDriveDocuments() {
 			? `Modified ${date.toLocaleDateString()}`
 			: "Google Docs";
 		copy.append(title, modified);
-		const actions = document.createElement("div");
-		actions.className = "document-row-actions";
 		const alreadySelected = selectedIds.has(file.file_id);
-		actions.append(connectionButton(
-			alreadySelected ? "Added to P3" : "Add to P3",
+		const chooseButton = connectionButton(
+			"",
 			() => void savePickedFile(file.file_id),
 			alreadySelected || driveFilesLoading,
-			alreadySelected ? "quiet-button" : "secondary-button",
-		));
-		row.append(copy, actions);
+			"drive-document-choice",
+		);
+		chooseButton.setAttribute(
+			"aria-label",
+			alreadySelected ? `${file.name}, already added to P3` : `Add ${file.name} to P3`,
+		);
+		const actionLabel = document.createElement("span");
+		actionLabel.className = "drive-document-choice-action";
+		actionLabel.textContent = alreadySelected ? "Added to P3" : "Add to P3";
+		chooseButton.append(copy, actionLabel);
+		row.append(chooseButton);
 		list.append(row);
 	}
 	state.textContent = driveFilesLoading
@@ -1345,11 +1635,25 @@ loginForm.addEventListener("submit", async (event) => {
 });
 
 assistantForm.addEventListener("submit", (event) => void submitAssistantMessage(event));
+newAssistantChatButton.addEventListener("click", () => void createAssistantChat());
+document.addEventListener("click", (event) => {
+	if (!(event.target instanceof Element) || !event.target.closest(".assistant-chat-actions")) {
+		closeAssistantChatMenus();
+	}
+});
+document.addEventListener("keydown", (event) => {
+	if (event.key !== "Escape") return;
+	const openMore = assistantChatList.querySelector('.assistant-chat-more[aria-expanded="true"]');
+	if (openMore) {
+		closeAssistantChatMenus();
+		openMore.focus();
+	}
+});
 assistantPrompt.addEventListener("input", () => {
 	assistantSend.disabled = !assistantAvailable || assistantBusy || !assistantPrompt.value.trim();
 });
 assistantPrompt.addEventListener("keydown", (event) => {
-	if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+	if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
 		event.preventDefault();
 		assistantForm.requestSubmit();
 	}
@@ -1390,6 +1694,8 @@ commentForm.addEventListener("submit", async (event) => {
 		displayApiError(error, ticketMessage);
 	}
 });
+ticketCreateForm.addEventListener("submit", (event) => void submitTicketCreate(event));
+ticketAssignmentForm.addEventListener("submit", (event) => void submitTicketAssignment(event));
 
 document.getElementById("previous-month").addEventListener("click", () => {
 	visibleMonth = new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() - 1, 1);

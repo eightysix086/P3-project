@@ -13,8 +13,8 @@
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<meta name="description" content="Company X secure support portal">
 	<title>Company X Secure Support</title>
-	<link rel="stylesheet" href="/assets/style.css?v=drive-chooser-20261114">
-	<script src="/assets/app.js?v=assistant-rag-calendar-agent-20261114" defer></script>
+	<link rel="stylesheet" href="/assets/style.css?v=ticket-admin-assignment-20261204">
+	<script src="/assets/app.js?v=ticket-admin-assignment-20261204" defer></script>
 </head>
 <body>
 	<main class="auth-shell" id="login-view">
@@ -73,10 +73,16 @@
 			</a>
 
 			<nav class="primary-nav" aria-label="Main navigation">
-				<a class="nav-link is-active" href="#assistant" data-page-link="assistant" aria-current="page">
-					<svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3.5 20 10v10.5h-5.2v-6.2H9.2v6.2H4V10l8-6.5Z"/></svg>
-					<span>Assistant</span>
-				</a>
+				<div class="assistant-nav-group">
+					<a class="nav-link is-active" href="#assistant" data-page-link="assistant" aria-current="page">
+						<svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3.5 20 10v10.5h-5.2v-6.2H9.2v6.2H4V10l8-6.5Z"/></svg>
+						<span>Assistant</span>
+					</a>
+					<section class="sidebar-chats" aria-labelledby="sidebar-chats-title">
+						<div class="sidebar-chats-heading"><h2 id="sidebar-chats-title">Chats</h2><button class="new-chat-button" id="new-assistant-chat" type="button" aria-label="New chat" title="New chat">+</button></div>
+						<div class="assistant-chat-list" id="assistant-chat-list" role="list"></div>
+					</section>
+				</div>
 				<a class="nav-link" href="#tickets" data-page-link="tickets">
 					<svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 4.5h14v15H5zM8.5 9h7M8.5 12.5h7M8.5 16h4"/></svg>
 					<span>Tickets</span>
@@ -116,7 +122,7 @@
 				<p class="app-message" id="app-message" role="status" aria-live="polite"></p>
 
 				<section class="page assistant-page" id="assistant-page" data-page="assistant" aria-labelledby="assistant-title" hidden>
-					<!-- The assistant form sends a single bounded prompt to POST /assistant/ask. -->
+					<!-- Assistant conversations are private to the signed-in user. -->
 					<div class="assistant-content">
 						<div class="assistant-emblem" aria-hidden="true">
 							<div class="emblem-orbit orbit-one"></div>
@@ -143,8 +149,24 @@
 						<a class="back-link" href="#assistant"><span aria-hidden="true">←</span> Back to Assistant</a>
 						<p class="eyebrow">Workspace</p>
 						<h1 id="tickets-title" tabindex="-1">Tickets</h1>
-						<p class="page-description">Tickets available to your account.</p>
+						<p class="page-description">Create a support request or open a ticket you are allowed to access.</p>
 					</div>
+					<div class="ticket-guidance surface">
+						<strong>How tickets work</strong>
+						<p id="ticket-scope-description">Loading your ticket access…</p>
+						<p class="ticket-status-note">Ticket status changes are disabled in this demo. You can still add comments when your role permits.</p>
+					</div>
+					<section class="surface ticket-create-panel" id="ticket-create-panel" aria-labelledby="ticket-create-title" hidden>
+						<div class="surface-heading"><div><p class="eyebrow">Employee request</p><h2 id="ticket-create-title">Create a support ticket</h2></div></div>
+						<form class="ticket-create-form" id="ticket-create-form">
+							<label for="ticket-subject">What do you need help with?</label>
+							<input id="ticket-subject" name="subject" maxlength="200" required>
+							<label for="ticket-description-input">Describe the issue</label>
+							<textarea id="ticket-description-input" name="description" rows="4" maxlength="10000" required></textarea>
+							<p class="ticket-form-hint">Your ticket will be visible to you. Support can see it after it is assigned or designated to them.</p>
+							<button class="primary-button" type="submit">Create ticket</button>
+						</form>
+					</section>
 					<p class="view-message" id="ticket-message" role="status" aria-live="polite"></p>
 					<div class="ticket-layout">
 						<section class="surface ticket-list-panel" aria-labelledby="ticket-list-title">
@@ -156,6 +178,14 @@
 							<div class="surface-heading detail-heading"><div><p class="eyebrow">Ticket details</p><h2 id="ticket-detail-title">Select a ticket</h2></div></div>
 							<p class="ticket-meta" id="ticket-meta"></p>
 							<div class="ticket-description" id="ticket-description"></div>
+							<form class="ticket-assignment-form" id="ticket-assignment-form" hidden>
+								<label for="ticket-assignee">Assigned Support user</label>
+								<div class="ticket-assignment-controls">
+									<select id="ticket-assignee" name="support_user_id"><option value="">Unassigned</option></select>
+									<button class="secondary-button" type="submit">Save assignment</button>
+								</div>
+								<p class="ticket-form-hint">Only active Support accounts can be selected. Reassignment removes previous Support designations.</p>
+							</form>
 							<section class="comments-section" aria-labelledby="comments-title"><h3 id="comments-title">Comments</h3><ol class="comment-list" id="comment-list"></ol></section>
 							<form class="comment-form" id="comment-form" hidden>
 								<label for="comment-body">Add a comment</label>
@@ -221,7 +251,7 @@
 					</section>
 					<section class="surface documents-panel drive-panel" aria-labelledby="drive-files-title">
 						<div class="surface-heading document-heading"><div><p class="eyebrow">Connected Google Drive</p><h2 id="drive-files-title">Choose Google Docs</h2></div></div>
-						<p class="integration-hint" id="drive-selection-note">Choose Docs from the connected Google Drive. P3 can read a Doc after you add it here.</p>
+						<p class="integration-hint" id="drive-selection-note">Choose a Google Doc to add it to this P3 account. Click its title to select it.</p>
 						<div class="drive-chooser-launch"><button class="secondary-button" id="open-drive-chooser" type="button" disabled>Choose a document from your Drive</button></div>
 					</section>
 					<dialog class="drive-chooser-dialog" id="drive-chooser-dialog" aria-labelledby="drive-chooser-title">

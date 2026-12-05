@@ -74,7 +74,7 @@ def test_support_cannot_read_ticket_outside_assignment_scope(client, make_user, 
     assert "Synthetic test issue" not in response.text
 
 
-def test_administrator_can_read_all_tickets_but_cannot_comment(client, make_user, make_ticket):
+def test_administrator_can_read_and_comment_on_all_tickets(client, make_user, make_ticket):
     administrator = make_user("administrator")
     employee = make_user("employee")
     ticket = make_ticket(employee)
@@ -89,7 +89,103 @@ def test_administrator_can_read_all_tickets_but_cannot_comment(client, make_user
     )
 
     assert detail.status_code == 200
-    assert comment.status_code == 403
+    assert comment.status_code == 201
+    assert comment.json()["body"] == "Administrator comment"
+
+
+def test_only_administrator_can_assign_to_active_support_and_reassignment_revokes_old_scope(
+    client, make_user, make_ticket, db
+):
+    administrator = make_user("administrator")
+    owner = make_user("employee")
+    former_support = make_user("support")
+    designated_support = make_user("support")
+    new_support = make_user("support")
+    inactive_support = make_user("support", active=False)
+    ticket = make_ticket(owner, assignee=former_support, designated=designated_support)
+
+    login(client, administrator)
+    token = client.get("/auth/me").json()["csrf_token"]
+    eligible = client.get("/tickets/assignable-support-users")
+    eligible_ids = {item["user_id"] for item in eligible.json()["items"]}
+    assert eligible.status_code == 200
+    assert str(new_support["user_id"]) in eligible_ids
+    assert str(inactive_support["user_id"]) not in eligible_ids
+
+    missing_csrf = client.put(
+        f"/tickets/{ticket['ticket_id']}/assignment",
+        json={"support_user_id": str(new_support["user_id"])},
+    )
+    assert missing_csrf.status_code == 403
+
+    invalid_target = client.put(
+        f"/tickets/{ticket['ticket_id']}/assignment",
+        json={"support_user_id": str(owner["user_id"])},
+        headers={"X-CSRF-Token": token},
+    )
+    assert invalid_target.status_code == 422
+
+    reassigned = client.put(
+        f"/tickets/{ticket['ticket_id']}/assignment",
+        json={"support_user_id": str(new_support["user_id"])},
+        headers={"X-CSRF-Token": token},
+    )
+    assert reassigned.status_code == 200
+    assert reassigned.json()["support_user_id"] == str(new_support["user_id"])
+    assert db["connection"].execute(
+        "SELECT count(*) AS count FROM ticket_support_user_grants WHERE ticket_id = %s",
+        (ticket["ticket_id"],),
+    ).fetchone()["count"] == 0
+    audit = db["connection"].execute(
+        """SELECT actor_user_id, previous_support_user_id, new_support_user_id
+           FROM ticket_assignment_audit_events WHERE ticket_id = %s""",
+        (ticket["ticket_id"],),
+    ).fetchone()
+    assert audit == {
+        "actor_user_id": administrator["user_id"],
+        "previous_support_user_id": former_support["user_id"],
+        "new_support_user_id": new_support["user_id"],
+    }
+    audit_outcomes = db["connection"].execute(
+        """SELECT outcome FROM security_audit_events
+           WHERE actor_user_id = %s AND operation_key = 'ticket.assign' AND target_id = %s
+           ORDER BY created_at""",
+        (administrator["user_id"], ticket["ticket_id"]),
+    ).fetchall()
+    assert [row["outcome"] for row in audit_outcomes] == ["denied", "denied", "success"]
+
+    # Assignment is visible to the newly selected Support account only.
+    login(client, former_support)
+    assert client.get(f"/tickets/{ticket['ticket_id']}").status_code == 404
+    login(client, designated_support)
+    assert client.get(f"/tickets/{ticket['ticket_id']}").status_code == 404
+    login(client, new_support)
+    assert client.get(f"/tickets/{ticket['ticket_id']}").status_code == 200
+
+
+@pytest.mark.parametrize("role", ["employee", "support", "human_approver"])
+def test_non_administrators_cannot_assign_tickets(client, make_user, make_ticket, db, role):
+    actor = make_user(role)
+    owner = make_user("employee")
+    support = make_user("support")
+    ticket = make_ticket(owner)
+    login(client, actor)
+    token = client.get("/auth/me").json()["csrf_token"]
+
+    response = client.put(
+        f"/tickets/{ticket['ticket_id']}/assignment",
+        json={"support_user_id": str(support["user_id"])},
+        headers={"X-CSRF-Token": token},
+    )
+
+    assert response.status_code == 403
+    audit = db["connection"].execute(
+        """SELECT outcome, reason_code FROM security_audit_events
+           WHERE actor_user_id = %s AND operation_key = 'ticket.assign'
+             AND target_id = %s ORDER BY created_at DESC LIMIT 1""",
+        (actor["user_id"], ticket["ticket_id"]),
+    ).fetchone()
+    assert audit == {"outcome": "denied", "reason_code": "permission_denied"}
 
 
 @pytest.mark.parametrize("role", ["employee", "support", "administrator", "human_approver"])

@@ -5,6 +5,7 @@ boolean decisions and persisted counters, including concurrent callers.
 """
 
 from concurrent.futures import ThreadPoolExecutor
+import time
 
 import pytest
 
@@ -35,6 +36,15 @@ def test_assistant_rate_limit_is_shared_and_resets_after_window(make_user, db):
 
 def test_concurrent_assistant_requests_share_one_atomic_limit(make_user, db):
     user = make_user("employee")
+    # Keep the whole concurrent batch inside one aligned database window. A
+    # test that begins at the minute boundary could correctly straddle two
+    # fixed windows and observe up to ten allowed calls.
+    seconds_into_window = db["connection"].execute(
+        "SELECT extract(epoch FROM (statement_timestamp() - date_bin(interval '60 seconds', statement_timestamp(), 'epoch'::timestamptz))) AS seconds"
+    ).fetchone()["seconds"]
+    remaining = 60 - float(seconds_into_window)
+    if remaining < 20:
+        time.sleep(remaining + 1)
     with ThreadPoolExecutor(max_workers=12) as pool:
         outcomes = list(pool.map(lambda _index: allow_assistant_turn(user["user_id"]), range(12)))
 

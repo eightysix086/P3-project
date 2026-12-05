@@ -4,6 +4,14 @@ Alembic manages application schema changes. The API and its health checks do
 not create or modify tables at startup. Migration connections are restricted to
 local hosts and the `p3_dev` or `p3_test` database.
 
+## Recommended cross-platform local development
+
+Each member runs PostgreSQL 18 locally on loopback port `5433`, applies
+`alembic upgrade head` to their local `p3_dev`, then runs the guarded synthetic
+account seed. Git does not synchronize database rows. Do not restore a group
+member's database backup or connect to `p3_test` for application setup. An
+optional Docker Compose workflow uses its separate port `55432` and volume.
+
 ## Revision `20261023_0001`
 
 The initial revision creates:
@@ -197,6 +205,18 @@ event write was made.
 
 Do not reset or drop an existing database to apply the additive revision.
 
+## Revisions `20261204_0011`–`20261204_0012`
+
+These additive revisions create `assistant_conversations` and
+`assistant_messages`, with owner and cascade relationships, bounded titles and
+message/source shapes, and indexes for per-user chat lists. They add the
+`assistant.chat.*` minimized audit operations and `assistant_chat` target type
+while retaining the existing `user` and `access_request` audit target types.
+The down migration refuses to discard chat audit events or message history.
+Only `p3_test` was migrated while implementing this feature; use the existing
+local-development migration task on another developer database only as part of
+that developer's normal setup.
+
 ## Local-only synthetic users
 
 After the migration is applied, run the seed command in the [Local Demo
@@ -206,3 +226,14 @@ existing passwords, roles, or active states. If an existing account differs
 from the approved definition, the command refuses before changing any
 account. A prior `approver.demo` user is preserved but not recreated or
 featured.
+
+## Revision `20261204_0013`
+
+This additive revision grants administrators `ticket.comment.all` and
+`ticket.assign`. It creates `ticket_assignment_audit_events`, which retains
+the actor, ticket, previous Support assignee, new Support assignee, and time.
+The downgrade refuses to discard assignment history. It was applied to this
+workspace's local `p3_dev` and isolated `p3_test` databases at
+`127.0.0.1:5433`; it does not change ticket rows or automatically assign
+existing tickets. Test migration and suite execution use the guarded scripts
+in `tests/`.

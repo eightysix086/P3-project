@@ -2,11 +2,11 @@
 
 Run the P3 demo locally with synthetic identities and data only. Each project member has a separate database; GitHub does not synchronize database rows.
 
-## Prerequisites
+## Recommended: Native PostgreSQL setup
 
 - VS Code with the Python and Python Debugger extensions.
 - Python 3.12 and `backend/requirements.txt` installed in `.venv`.
-- A local PostgreSQL service listening on `127.0.0.1:5433`, with a least-
+- A local PostgreSQL 18 service listening on `127.0.0.1:5433`, with a least-
   privilege application role and local `p3_dev` database.
 - An ignored local `.env` configured from `.env.example`. Keep its database
   password and session key private.
@@ -54,19 +54,27 @@ does not require `pgvector`.
 
 ## Demonstrate each role
 
-- **Employee (`employee.demo`):** view and comment only on tickets owned by
-  this account. Ticket creation remains available through the existing
-  permission-checked API, but the signed-in interface has no manual creation
-  control. The employee sees two of the ten synthetic documents.
+- **Employee John (`employee.demo`):** open **Tickets**, enter a short subject
+  and issue description, then select **Create ticket**. The ticket is owned by
+  John and appears in his list; he can open it and add comments. Employees can
+  see and comment only on tickets they own. The employee sees two of the ten
+  synthetic documents.
 - **Support (`support.demo`):** view and comment only on tickets assigned to
   this Support database user or explicitly designated to it. An owner being
   synthetic does not grant access by itself. Support sees five synthetic
   documents and cannot create tickets or change ticket status.
 - **Bob (CEO Demo, `administrator.demo`, role `administrator`):** view every ticket
-  and its comments, with ticket comments disabled. The administrator sees all
-  ten documents and can manage synthetic accounts through the existing
-  administrator-protected account API. Account changes are recorded in the
-  local database audit table.
+  and comment on any ticket, assign or unassign tickets to active Support
+  accounts, and view all ten documents. Bob can also manage synthetic accounts
+  through the existing administrator-protected account API. Account and ticket
+  assignment changes are recorded in local audit tables.
+
+Ticket status changes are disabled for every role. In an empty local database,
+the ticket list starts empty; John can create the first ticket. Bob can select
+the ticket, choose Michael (or another active Support account) in **Assigned
+Support user**, and save. Michael can then see and comment on that ticket.
+These role restrictions are enforced by the backend, not just by the page
+controls.
 
 Documents are stored in PostgreSQL and their role grants are enforced on
 listing, search, details, and downloads. The five administrator-only documents

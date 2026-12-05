@@ -11,6 +11,7 @@ from psycopg import Connection
 AuditOperation = Literal[
     "ticket.search",
     "ticket.read",
+    "ticket.assign",
     "document.search",
     "document.read",
     "assistant.request",
@@ -25,6 +26,10 @@ AuditOperation = Literal[
     "assistant.tool.get_google_doc",
     "assistant.tool.read_calendar",
     "assistant.tool.draft_calendar_event",
+    "assistant.chat.create",
+    "assistant.chat.list",
+    "assistant.chat.read",
+    "assistant.chat.delete",
     "google.calendar.create",
     "access.request",
     "approval.review",
@@ -34,7 +39,7 @@ AuditOperation = Literal[
     "authentication.logout",
 ]
 AuditOutcome = Literal["success", "denied", "error"]
-AuditTargetType = Literal["ticket", "document", "access_request", "user"] | None
+AuditTargetType = Literal["ticket", "document", "access_request", "user", "assistant_chat"] | None
 AuditReason = Literal[
     "permission_denied",
     "not_found_or_out_of_scope",

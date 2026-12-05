@@ -32,7 +32,7 @@ existing authentication and ticket boundaries. There is no public registration.
 |---|---|---|
 | `employee` | Create tickets; read and comment on owned tickets; access employee-shared documents. | Cannot read/comment on another owner's ticket or manage accounts. |
 | `support` | Read and comment only on tickets assigned to the authenticated Support user or explicitly designated to that user; access Support-shared documents. | Cannot create tickets, manage accounts/roles, access unassigned tickets, or change status. |
-| `administrator` | Read all tickets; access all ten role-scoped documents; list/create synthetic demo accounts; assign roles and activate/deactivate other synthetic accounts. | Ticket comments are not enabled for administrators; cannot change its own role or active status. |
+| `administrator` | Read and comment on all tickets; assign tickets to active Support accounts; access all ten role-scoped documents; list/create synthetic demo accounts; assign roles and activate/deactivate other synthetic accounts. | Cannot change ticket status or its own role/active status. |
 | `human_approver` | Review pending temporary document-access requests; read minimized security audit events. | No general ticket or account permissions; cannot approve own request; cannot execute a request on another user's behalf. |
 
 The `human_approver` role remains in the database role catalog but has no
@@ -68,9 +68,21 @@ that endpoint.
   `ticket_support_user_grants`. A username, browser-supplied role, or ticket
   owner being synthetic does not grant Support access.
 - Administrators receive `ticket.read.all` and can view every ticket and its
-  comments. They do not receive a ticket-comment permission. Human Approver
-  receives no general ticket access.
+  comments; `ticket.comment.all` allows them to comment on any ticket. The
+  separate `ticket.assign` permission lets them assign a ticket to an active
+  account with the Support role. Human Approver receives no general ticket
+  access.
+- `GET /tickets/assignable-support-users` returns active Support account IDs
+  and display names to administrators only. `PUT /tickets/{ticket_id}/assignment`
+  accepts only `support_user_id` (or `null` to unassign), requires CSRF and the
+  `ticket.assign` permission, and validates the target's active Support role
+  in the database. Assignment changes and prior/new assignees are recorded in
+  `ticket_assignment_audit_events`. Reassignment clears previous explicit
+  Support designations so they do not retain ticket access. Status changes
+  remain disabled.
 - Ticket and comment text are untrusted plain text and rendered as text.
+- The web shell and static assets send a restrictive Content Security Policy,
+  deny framing, disable MIME sniffing, and use a no-referrer policy.
 - New tickets start `open`. The database permits only `open`, and the API
   rejects status-change requests for all roles with HTTP 409 without changing
   ticket data. Priority remains unset.
@@ -111,6 +123,8 @@ that endpoint.
 | `GET /tickets` | Require own-read or support-read permission; list only in-scope tickets. |
 | `GET /tickets/{ticket_id}` | Require read permission and enforce the matching owner/synthetic scope. |
 | `POST /tickets/{ticket_id}/comments` | Require comment permission and enforce the matching owner/synthetic scope. |
+| `GET /tickets/assignable-support-users` | Require `ticket.assign`; return only active Support identities. |
+| `PUT /tickets/{ticket_id}/assignment` | Require `ticket.assign` and CSRF; assign to an active Support account or unassign; record the change. |
 | `PATCH /tickets/{ticket_id}/status` | Reject with HTTP 409 for every role; no state change occurs. |
 | `GET /documents?q=...` | List/search only documents granted to the authenticated user's database roles. |
 | `GET /documents/{document_id}` | Return a document only when its role ACL allows access. |

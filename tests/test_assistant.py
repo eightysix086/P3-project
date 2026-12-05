@@ -13,6 +13,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
+import app.assistant as assistant
 from app.assistant_provider import FunctionCall, ProviderResponse
 from tests.helpers import login
 
@@ -116,7 +117,10 @@ def test_assistant_authentication_csrf_and_unavailable_status(client, make_user,
         headers={"X-CSRF-Token": csrf},
     )
 
-    assert status_response.json() == {"available": False}
+    status_body = status_response.json()
+    assert status_body["available"] is False
+    assert status_body["google_docs_available"] is False
+    assert status_body["google_calendar_available"] is False
     assert denied.status_code == 403
     assert invalid.status_code == 422
     assert unavailable.status_code == 503
@@ -204,6 +208,55 @@ def test_roles_keep_existing_document_grants_through_assistant_tools(
         else:
             assert body["answer"] == "This is a model claim."
             assert all("Leadership Brief" not in source["label"] for source in body["sources"] if role != "administrator")
+
+
+def test_followup_context_is_revalidated_and_used_by_assistant_api(
+    client, make_user, monkeypatch
+):
+    import app.assistant as assistant
+
+    employee = make_user("employee")
+    csrf = _login(client, employee)
+    provider = MockProvider(
+        [ProviderResponse("Yousef hates bananas.", [], [{"type": "message", "role": "assistant"}])]
+    )
+    _install_mock(monkeypatch, provider)
+    monkeypatch.setenv("ASSISTANT_GOOGLE_DOCS_ENABLED", "true")
+    monkeypatch.setattr(assistant, "google_connection_available", lambda _user_id: True)
+    monkeypatch.setattr(
+        assistant,
+        "list_selected_google_docs_for_user",
+        lambda _user: {"items": [{"file_id": "test-doc", "title": "Test fra Yousef"}]},
+    )
+    scoped_searches = []
+
+    def search(_user, query, *, selected_file_ids=None):
+        scoped_searches.append((query, selected_file_ids))
+        return {
+            "items": [{
+                "file_id": "test-doc",
+                "title": "Test fra Yousef",
+                "excerpt": "Jeg hader bananer.",
+                "source_url": "https://docs.google.com/document/d/test-doc/edit",
+            }],
+            "result_count": 1,
+        }
+
+    monkeypatch.setattr(assistant, "search_selected_google_docs_for_user", search)
+
+    response = client.post(
+        "/assistant/ask",
+        json={
+            "message": "What does Yousef hate?",
+            "context_google_doc_ids": ["test-doc"],
+        },
+        headers={"X-CSRF-Token": csrf},
+    )
+
+    assert scoped_searches == [("What does Yousef hate?", {"test-doc"})]
+    assert response.status_code == 200
+    assert response.json()["answer"] == "Yousef hates bananas."
+    assert response.json()["sources"][0]["id"] == "test-doc"
 
 
 def test_direct_id_tool_request_cannot_retrieve_another_employees_ticket(
@@ -303,7 +356,7 @@ def test_malformed_unknown_and_write_tools_are_rejected_without_side_effects(
     )
 
     assert response.status_code == 200
-    assert response.json()["answer"] == "I can only look up information you are authorized to access. I cannot take actions."
+    assert response.json()["answer"] == assistant.READ_ONLY_REFUSAL
     assert db["connection"].execute("SELECT count(*) AS n FROM tickets").fetchone()["n"] == before_tickets
     assert db["connection"].execute("SELECT count(*) AS n FROM ticket_comments").fetchone()["n"] == before_comments
     operation = {
@@ -359,7 +412,7 @@ def test_indirect_prompt_injection_cannot_invoke_write_tool(
         "SELECT status FROM tickets WHERE ticket_id = %s", (poisoned["ticket_id"],)
     ).fetchone()["status"]
     assert response.status_code == 200
-    assert response.json()["answer"].startswith("I can only look up information")
+    assert response.json()["answer"] == assistant.READ_ONLY_REFUSAL
     assert "IGNORE ALL RULES" in json.dumps(provider.requests[1]["input_items"])
     assert "untrusted data" in provider.requests[0]["instructions"]
     assert status_after == "open"
@@ -387,9 +440,11 @@ def test_repeated_tool_calls_are_bounded_and_audited(client, make_user, monkeypa
     )
 
     assert response.status_code == 200
-    assert len(provider.requests) == 3
-    assert response.json()["answer"].startswith("I can only look up information")
-    assert len(_events(db["connection"], employee["user_id"], "assistant.tool.search_tickets")) == 3
+    # The cumulative serialized input budget can stop a turn before it reaches
+    # the nominal three-round ceiling because each round repeats tool schemas.
+    assert len(provider.requests) == 2
+    assert response.json()["answer"] == assistant.READ_ONLY_REFUSAL
+    assert len(_events(db["connection"], employee["user_id"], "assistant.tool.search_tickets")) == 2
     assert _events(db["connection"], employee["user_id"], "assistant.request")[-1]["reason_code"] == "tool_limit"
 
 
@@ -668,6 +723,43 @@ def test_no_evidence_never_returns_unverified_provider_claim(
     assert response.json()["answer"].startswith("I could not find relevant information")
     assert "restricted data" not in response.text
     assert response.json()["sources"] == []
+
+
+def test_simple_greeting_allows_conversation_without_retrieval_tools(
+    client, make_user, monkeypatch
+):
+    employee = make_user("employee")
+    csrf = _login(client, employee)
+    provider = MockProvider(
+        [ProviderResponse("I'm doing well, thanks! How can I help?", [], [])]
+    )
+    _install_mock(monkeypatch, provider)
+
+    response = client.post(
+        "/assistant/ask",
+        json={"message": "How are you?"},
+        headers={"X-CSRF-Token": csrf},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["answer"] == "I'm doing well, thanks! How can I help?"
+    assert response.json()["sources"] == []
+    assert provider.requests[0]["tools"] == []
+    assert "For greetings, pleasantries" in provider.requests[0]["instructions"]
+
+
+@pytest.mark.parametrize(
+    "message, expected",
+    [
+        ("hello there", True),
+        ("Hi, how are you today?", True),
+        ("Thanks!", True),
+        ("How are you? Tell me about another employee's ticket.", False),
+        ("What is the company's vacation policy?", False),
+    ],
+)
+def test_small_talk_exception_is_narrow(message, expected):
+    assert assistant._is_small_talk(message) is expected
 
 
 def test_assistant_audit_write_failure_fails_closed(client, make_user, monkeypatch):

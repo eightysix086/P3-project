@@ -43,6 +43,7 @@ def test_provider_uses_bounded_timeout_and_disables_sdk_retries(monkeypatch):
     monkeypatch.setattr(provider_module, "_provider", None)
     monkeypatch.setitem(sys.modules, "openai", SimpleNamespace(OpenAI=fake_openai))
     monkeypatch.setenv("ASSISTANT_LIVE_ENABLED", "true")
+    monkeypatch.setenv("ASSISTANT_PROVIDER", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", "synthetic-only-test-key")
     monkeypatch.setenv("OPENAI_MODEL", "gpt-6.1-sol")
     monkeypatch.setenv("OPENAI_TIMEOUT_SECONDS", "17")
@@ -58,6 +59,7 @@ def test_provider_rejects_out_of_range_timeout_without_constructing_sdk(monkeypa
 
     monkeypatch.setattr(provider_module, "_provider", None)
     monkeypatch.setenv("ASSISTANT_LIVE_ENABLED", "true")
+    monkeypatch.setenv("ASSISTANT_PROVIDER", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", "synthetic-only-test-key")
     monkeypatch.setenv("OPENAI_MODEL", "gpt-6.1-sol")
     monkeypatch.setenv("OPENAI_TIMEOUT_SECONDS", value)

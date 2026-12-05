@@ -472,7 +472,8 @@ User
 # PostgreSQL will be the main database.
 
 ### Decision 002
-# pgvector will be used for vector storage/retrieval.
+# PostgreSQL text and lexical retrieval are the current implementation.
+# pgvector and external vector databases are not required for this project.
 
 ### Decision 003
 # The LLM is not trusted as an authorization mechanism.
@@ -513,10 +514,18 @@ User
 # requires explicit confirmation before creation. Guests can be invited only
 # when exact addresses were provided by the user. A conditional request tool
 # can only propose a pending temporary document-access request after explicit
-# user intent. It cannot grant access. P3 does not persist conversations.
+# user intent. It cannot grant access. P3 stores owner-scoped assistant chats
+# locally; users can switch between and delete their conversations.
 # Requests to OpenAI use store=false, which does not disable provider
 # abuse-monitoring retention. Retrieval uses bounded lexical chunks; there is
 # no persistent vector embedding index yet.
+
+### Decision 010
+# Windows and macOS use local PostgreSQL 18 for development. Each member has an
+# independent p3_dev database; shared Alembic migrations and the guarded seed
+# script establish the same schema and synthetic demo accounts. Database rows
+# and Google OAuth tokens are not shared. Docker Compose is optional. OpenAI
+# and Google are not required for the local demo.
 
 ---
 

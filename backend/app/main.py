@@ -15,6 +15,7 @@ from app.accounts import router as accounts_router
 from app.audit_review import router as audit_review_router
 from app.access_requests import router as access_requests_router
 from app.assistant import router as assistant_router
+from app.assistant_chats import router as assistant_chats_router
 from app.documents import router as documents_router
 from app.google import router as google_router
 from app.retrieval import router as retrieval_router
@@ -60,16 +61,28 @@ app.include_router(documents_router)
 app.include_router(google_router)
 app.include_router(retrieval_router)
 app.include_router(assistant_router)
+app.include_router(assistant_chats_router)
 
 
 @app.middleware("http")
 async def disable_private_api_caching(request: Request, call_next):
     """Handle the disable private api caching operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     correlation_id = None
-    if request.url.path.startswith(("/retrieval/", "/assistant/", "/google/calendar/events", "/access-requests", "/admin/approvals", "/admin/audit")) or request.url.path.startswith("/auth/"):
+    if request.url.path.startswith(("/retrieval/", "/assistant/", "/google/calendar/events", "/access-requests", "/admin/approvals", "/admin/audit", "/tickets/")) or request.url.path.startswith("/auth/"):
         correlation_id = uuid4()
         request.state.correlation_id = correlation_id
     response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    if request.url.path == "/" or request.url.path.startswith("/assets/"):
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
+            "form-action 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+            "connect-src 'self'",
+        )
     if request.url.path.startswith(("/auth/", "/tickets", "/admin/", "/documents", "/google/", "/retrieval/", "/assistant/", "/access-requests")):
         response.headers["Cache-Control"] = "no-store"
     if correlation_id is not None:
@@ -84,7 +97,7 @@ def validation_error_handler(
 ) -> JSONResponse:
     """Avoid echoing invalid request values such as submitted passwords."""
     return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         content={"detail": "Invalid request fields."},
     )
 

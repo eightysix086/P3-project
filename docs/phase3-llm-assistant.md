@@ -11,7 +11,11 @@ provider data-sharing and cost configuration has explicit approval.
 ## Architecture and request flow
 
 The existing FastAPI app remains the security boundary. The browser's
-`POST /assistant/ask` request carries one message and the existing CSRF token.
+`POST /assistant/ask` request carries one message, an optional owner-scoped chat
+UUID, and the existing CSRF token. The frontend lists, opens, starts, and
+deletes conversations through `/assistant/chats`; every SQL lookup includes
+the authenticated backend user ID. Foreign chat IDs return the same 404 as
+unknown IDs.
 FastAPI derives `CurrentUser` from the signed session and reloads permissions
 from PostgreSQL. When a user asks about Google Docs, P3 checks the selected
 files bound to that user's current Google identity, ranks title/body chunks,
@@ -40,8 +44,14 @@ provider. Cumulative serialized UTF-8 request size, including repeated
 instructions, tool schemas, context, and a fixed framing reserve, is also
 bounded to 12,000 units per turn. A single message is limited to 2,000
 characters; output is capped at 600 model tokens per Responses call and 6,000
-characters. No conversation history is sent or persisted. A response with no
-authorized retrieved evidence is replaced with a fixed no-evidence answer.
+characters. Chat history is persisted locally in PostgreSQL under the owning
+user. At most eight recent messages and 6,000 characters of visible history
+are sent with a follow-up request; source-backed assistant replies are
+re-authorized before they are displayed or reused. Conversation messages are
+deleted with the parent chat; minimized audit events retain only actor,
+operation, outcome, result count and opaque chat UUID. A response with no
+authorized retrieved evidence or conversation context is replaced with a fixed
+no-evidence answer.
 Proposal results are returned as request IDs/status and are never described as
 approved or granted.
 
@@ -97,9 +107,12 @@ when the model/provider reports a schema-valid call.
 | `search_authorized_documents` | `query`: string, 1–120 characters | Existing document role grant predicate in SQL before limit; at most five rows; 240-character excerpts. |
 | `get_authorized_document` | `document_id`: UUID string | Existing authorized document lookup; generic not-found response for unauthorized IDs; 240-character excerpt. |
 
-Google Doc RAG is performed by the backend before model synthesis, using only
-selected files bound to the current Google identity. Calendar reads are
-limited to 93 days. The calendar draft tool prepares an event and checks for
+Google Doc retrieval is performed by the backend before model synthesis, using
+only selected files bound to the current Google identity. Calendar questions
+are read by the backend before model synthesis: the default range is the next
+30 days; an explicit ISO range can be used up to 93 days. At most 10 event
+summaries are included in provider input (the underlying Google query is capped
+at 50 events). The calendar draft tool prepares an event and checks for
 overlaps; it never writes to Google. A user confirmation calls the separate
 event-creation route, which supports idempotent retries and records a minimized
 audit event. Guest invitations require exact email addresses from the user's
@@ -179,7 +192,8 @@ runner forcibly disables live calls.
 ## Audit and storage
 
 Migration `20261104_0005` extends `security_audit_events` operation/reason
-constraints; it adds no conversation or prompt table. The audit ledger records
+constraints. Migrations `20261204_0011` and `20261204_0012` add private
+conversation/message tables and the minimized chat audit operation types. The audit ledger records
 the authenticated actor, correlation ID, request/tool operation, outcome,
 result count, optional authorized resource ID/type, reason code, and timestamp.
 It never records the prompt, complete response, retrieved excerpt, tool
@@ -235,11 +249,14 @@ The assistant now has optional allow-listed tools to list the current P3 user's
 Google Docs selections, read one selected Doc, and read events from that user's
 connected primary Calendar. Google Docs reads require `document.read.role`, a
 selection row whose bound `google_subject` matches the current connection, and
-a successful server-side Drive export. Calendar reads use the current P3 user's
-connection and require an explicit ISO date range in the message, for example
-`2026-11-20 to 2026-11-24`. The backend binds the tool arguments to those exact
-UTC full-day bounds, caps the range at 93 days and the tool response at 50
-events, and never accepts an account/calendar identifier from the model.
+a successful server-side Drive export. Calendar reads use the current P3
+user's connection and primary calendar. A calendar-related question with no
+explicit range defaults to the next 30 days; an explicit ISO range, for
+example `2026-11-20 to 2026-11-24`, is honored up to the 93-day cap. The
+backend derives the range from the user message, returns at most 50 events from
+Google, and includes at most 10 event summaries for model synthesis. It never
+accepts an account/calendar identifier from the model. Empty ranges return a
+bounded no-events response without a model call.
 
 Private Google content is excluded by default through the independent
 `ASSISTANT_GOOGLE_DOCS_ENABLED=false` and

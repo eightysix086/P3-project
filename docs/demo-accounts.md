@@ -12,20 +12,19 @@ The repository remote is on GitHub. Its visibility could not be independently co
 
 The login page only fills the username. Enter the matching password above. The backend still authenticates each request and derives permissions from the local PostgreSQL role assignments; the browser does not select or set privileges.
 
-Each group member has a separate local database. GitHub synchronizes source files, not database rows. Run the documented local migration and account-seed commands on each machine.
+Each group member has a separate local database. GitHub synchronizes source
+files, not database rows. The recommended team setup applies the same
+migrations and guarded seed to each member's local PostgreSQL 18 database on
+loopback port `5433`.
 
-The seed command requires explicit `--target p3_dev`, a loopback connection on port 5433, and a non-privileged PostgreSQL role. It refuses `p3_test`, remote hosts, and other database names. Keep the application bound to localhost for demonstrations. Do not seed or expose these accounts in production.
+The seed command requires explicit `--target p3_dev`, a loopback host, and a
+non-privileged PostgreSQL role. The native setup is restricted to port `5433`;
+the explicit `--compose` mode is restricted to port `55432`. It refuses
+`p3_test`, remote hosts, and other database names. Keep the application bound
+to localhost for demonstrations. Do not seed or expose these accounts in
+production.
 
-When starting the app from a macOS/Linux terminal, export the `.env` values before launching Python:
-
-```sh
-cd ~/Documents/GitHub/P3-project
-source .venv/bin/activate
-set -a
-source .env
-set +a
-cd backend
-python -m app.vscode_runner
-```
-
-`set -a` is needed because plain `KEY=value` lines in `.env` are shell variables, not automatically inherited by the Python process. Open `http://127.0.0.1:8000/` to sign in.
+Use the VS Code **P3: Run application** profile after preparing the local
+database as described in the [Local Demo Guide](demo-guide.md). Do not copy or
+restore another member's database backup; OAuth token ciphertext is tied to
+that installation's local session secret.

@@ -388,8 +388,10 @@ list and approval threshold are still open.
   principal shapes.
 - The LLM receives no database connection or database credentials. Only the
   backend repository layer reads or writes these entities.
-- No conversation-history or persistent agent-memory entity is proposed for
-  the MVP. A short-lived correlation/run identifier is not agent memory.
+- The initial stateless assistant design had no persistent chat history. The
+  implemented UI stores user-visible conversations in the application
+  database. This is scoped to one owner and is not shared memory across chats;
+  bounded recent messages are used only when continuing that chat.
 - This model does not finalize indexes, deletion/cascade rules, table grants,
   RLS policies, embedding dimensions, or partitioning.
 
@@ -492,13 +494,11 @@ persistence, or live data behavior.
 | Prototype/sample-data badges | Development environment banner | A visual label is not an environment isolation control or data validation. Synthetic-only enforcement belongs in fixtures, configuration, and backend boundaries. |
 | Assistant conversation and action confirmation | Later agent UI and approval workflow | No assistant UI, tool proposal preview, permission explanation, or high-impact approval confirmation is shown. |
 
-The current `index.html` contains unresolved merge-conflict markers around two
-document versions. The second version is the dashboard described above, but
-the file as committed should be resolved before it is used for a browser
-review. This design does not alter the prototype. The eventual React
-implementation should retain the visual intent only after owner review; it
-must call the backend for real identity, data, search, approvals, and audit
-views.
+The preceding design notes are a historical prototype snapshot. Their
+references to unresolved markup and a future React implementation describe
+that earlier design and not the current application. The current implementation
+is described immediately below; it uses the static HTML/CSS and vanilla
+JavaScript frontend and has no unresolved merge markers in the current page.
 
 ### Current UI implementation
 
@@ -515,7 +515,7 @@ store a transcript in browser storage.
 | Login and role display | Session-backed login; roles shown from `/auth/me`. | Demo identities and passwords remain synthetic/local. |
 | Tickets | Authorized ticket list/detail and permitted comments. | Ticket status changes are disabled. |
 | Documents | Role-filtered synthetic PostgreSQL documents and selected per-user Google Docs. The server-side chooser lists Drive Docs and supports search, pagination, selection, and removal. | PostgreSQL retrieval uses text search; Google Drive listing requires restricted read-only `drive.readonly` consent. |
-| Assistant | Optional one-turn `/assistant/ask` interface with four base retrieval tools, a conditional temporary-access proposal, and separately gated Google Docs search/read and Calendar tools. | Live calls and private Google sharing are gated off by default; no transcript or streaming. The request tool only creates a pending request and never grants access. Current Google assistant changes have not yet been covered by automated tests. |
+| Assistant | Optional one-turn `/assistant/ask` interface with four base retrieval tools, a conditional temporary-access proposal, and separately gated Google Docs search/read and Calendar context. | Live calls and private Google sharing are gated off by default; no transcript or streaming. The request tool only creates a pending request and never grants access. Mock and unit tests cover Calendar intent, bounded prefetch, empty results, and preservation of the confirmed event-draft flow; live Google behavior remains unverified. |
 | Audit | Retrieval, assistant, authentication, access-request and approval events use `security_audit_events`; permission-gated `/admin/audit/events` provides bounded review. | Application-level append-only behavior is not tamper-proof against database-owner or compromised database credentials; retention is unresolved. |
 | Access requests and approvals | `/access-requests`, `/admin/approvals`, and the frontend request/review pages support fixed eight-hour synthetic-document grants after separate human review. | Review is limited to one allow-listed action. Approval expires after ten minutes, request after 24 hours; no ticket writes or status changes are enabled. |
 

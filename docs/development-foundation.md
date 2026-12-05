@@ -1,10 +1,45 @@
 ﻿# P3 Local Development Foundation
 
-The VS Code Run and Debug profiles start the FastAPI application, inspect and
-migrate the local database, and prepare the synthetic demo accounts. The app
-serves the static interface and implements local authentication, database-
-resolved role permissions, scoped ticket operations, and synthetic-account
-administration. It does not migrate or create tables at app startup.
+The recommended group workflow uses local PostgreSQL 18 on Windows and macOS.
+FastAPI and PostgreSQL stay on each member's computer. Each member has a
+separate `p3_dev`; Git shares migrations, synthetic demo-account credentials,
+and source files, never database records. Docker Compose is optional and is
+not required to run the project.
+
+## Optional Docker Compose workflow
+
+Docker Desktop is optional. On Windows, it may require WSL 2, which is a
+Windows component installation and may require administrator privileges and a
+restart. The native setup below avoids that requirement.
+
+To use Compose, install/start Docker Desktop with Compose v2.17 or newer, create a Python 3.12
+`.venv`, and install `backend/requirements.txt`. In VS Code Run and Debug, run
+**P3: Start Docker Demo**. The first run generates ignored `.env.compose` with
+unique local-only database and session credentials. The command starts the
+database on loopback port `55432`, verifies the dedicated `p3_dev` login is
+not privileged, runs pending migrations, invokes the existing idempotent demo
+seed, then starts the host FastAPI process on port `8000` and opens the page.
+It refuses to start if either port is occupied. Stopping the debug session
+also stops the database container but preserves its volume. Never use
+`down --volumes` for normal shutdown.
+
+The database container's `postgres` administrator is used only by the image's
+one-time initialization. The application connects as a separate `p3_dev`
+role with no superuser, database-creation, or role-creation privileges. The
+loopback-published host port is fixed at `55432`; native PostgreSQL on `5433`
+and test database `p3_test` are outside this workflow.
+
+The official PostgreSQL 18 image uses a versioned data directory under
+`/var/lib/postgresql`; its Compose volume is mounted at the version-appropriate
+parent. A new named volume is used so any earlier PostgreSQL 16/pgvector volume
+remains untouched. The schema does not use pgvector.
+
+Ollama remains an optional host service and assistant calls remain disabled by
+default. Its existing loopback address works because FastAPI runs on the host.
+OpenAI and Google are not required for sign-in or the synthetic
+ticket/document demo.
+
+## Recommended native PostgreSQL workflow
 
 ## Database requirement
 
@@ -23,7 +58,7 @@ roles and databases are preserved. The app launcher uses a valid configured
 does not change `.env`. The workspace should use Python 3.12 and the packages
 in `backend/requirements.txt`.
 
-## VS Code workflow
+## Native PostgreSQL VS Code workflow
 
 1. Install the Python and Python Debugger extensions. Create a `.venv` with
    Python 3.12 using the VS Code Command Palette, select it, and use **Python:
@@ -57,9 +92,9 @@ and the local interface are implemented. The backend resolves permissions
 from the authenticated database user and enforces ticket scope on every ticket
 API. Employees may access only tickets they own. Support may read and comment
 only on tickets assigned to their authenticated account or explicitly
-designated to it. Administrators may view all tickets; ticket comments remain
-disabled for administrators. Ticket status changes remain disabled for every
-role. Account role/active changes are audited.
+designated to it. Administrators may view and comment on all tickets and
+assign them to active Support accounts. Ticket status changes remain disabled
+for every role. Account role/active changes and ticket assignments are audited.
 
 The app stores ten synthetic documents in PostgreSQL and checks role grants
 for listing, search, details, and downloads. Google Calendar and Drive

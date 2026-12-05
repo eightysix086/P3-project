@@ -33,7 +33,7 @@ def test_oauth_callback_rejects_mismatched_state_without_google_requests(
     )
 
     assert response.status_code == 303
-    assert response.headers["location"] == "/?google=error#calendar"
+    assert response.headers["location"] == "/?google=error&reason=invalid_or_expired_state#calendar"
     exchange_code.assert_not_called()
     fetch_user_info.assert_not_called()
 
@@ -60,7 +60,7 @@ def test_oauth_callback_rejects_expired_state_without_google_requests(
     )
 
     assert response.status_code == 303
-    assert response.headers["location"] == "/?google=error#calendar"
+    assert response.headers["location"] == "/?google=error&reason=invalid_or_expired_state#calendar"
     exchange_code.assert_not_called()
     fetch_user_info.assert_not_called()
 
@@ -91,7 +91,7 @@ def test_oauth_callback_rejects_state_from_another_user_without_google_requests(
     )
 
     assert response.status_code == 303
-    assert response.headers["location"] == "/?google=error#calendar"
+    assert response.headers["location"] == "/?google=error&reason=invalid_or_expired_state#calendar"
     exchange_code.assert_not_called()
     fetch_user_info.assert_not_called()
 
@@ -121,7 +121,7 @@ def test_oauth_callback_rejects_replayed_state_without_google_requests(
     )
 
     assert first.headers["location"] == "/?google=cancelled#calendar"
-    assert replay.headers["location"] == "/?google=error#calendar"
+    assert replay.headers["location"] == "/?google=error&reason=invalid_callback#calendar"
     exchange_code.assert_not_called()
     fetch_user_info.assert_not_called()
 

@@ -98,7 +98,7 @@ documents as an authorization boundary.
 |---|---|---|
 | Employee | Authenticate; create and use permitted tickets; ask questions; submit access requests; review action results. | May access only resources granted by server-side policy. Cannot approve an action they requested. |
 | Support | Provide support on explicitly assigned or designated tickets. | May view and comment only when assigned or designated to the authenticated Support account. Cannot create tickets, manage accounts or roles, or change status. |
-| Administrator | View tickets and manage synthetic demo accounts and role assignments. | May view all tickets but cannot comment or change status. Account and role changes are limited to synthetic demo accounts and are audited. |
+| Administrator | View/comment on all tickets, assign tickets to active Support accounts, and manage synthetic demo accounts and role assignments. | Cannot change ticket status. Account and role changes are limited to synthetic demo accounts and are audited; ticket assignments are audited. |
 | Human approver | Review the exact requested action, target, parameters, requester, and relevant context; approve or reject within assigned authority. | Approval is scoped, time-bound, non-transferable, and cannot authorize a different target or changed parameters. |
 | Support-ticket service | Persist and return tickets/comments/statuses after server authorization. | Accepts only validated requests from the backend; never accepts authorization decisions from the LLM or frontend. |
 | Agent/LLM | Interpret the user request and untrusted context; propose a response or a request to call an explicitly available tool. | Has no direct database, network, secret, or authorization authority. A tool request is untrusted input to the policy layer. |
@@ -108,8 +108,8 @@ documents as an authorization boundary.
 The local demo implementation enforces this ticket scope: an Employee may
 read and comment only on owned tickets; Support may read and comment only on
 tickets assigned to the authenticated Support account or explicitly
-designated to it; Administrators may read all tickets but cannot comment;
-status changes are disabled. The local demo also provides ten synthetic
+designated to it; Administrators may read and comment on all tickets and assign
+them to active Support accounts; status changes are disabled. The local demo also provides ten synthetic
 role-scoped documents and optional Google Calendar and user-selected Google
 Docs access. The assistant reuses ticket/document permission boundaries,
 retrieves selected Google Doc excerpts on demand, and can draft a calendar
@@ -131,7 +131,7 @@ Each criterion is intended to be directly testable.
 |---|---|---|
 | FR-01 | The application shall authenticate users before protected ticket, document, agent, tool, approval, or administration operations. | An unauthenticated request to each protected endpoint is rejected and no protected resource or agent context is returned. |
 | FR-02 | An employee shall be able to create a support ticket with validated subject and description fields. | A valid authenticated request creates one synthetic ticket owned by the requester and returns its identifier; malformed or oversized fields are rejected without persistence. |
-| FR-03 | Employees shall view/comment only on their own tickets; Support shall view/comment only on tickets assigned or explicitly designated to the authenticated Support account; Administrators may view all tickets. | Cross-owner employee reads/comments and unassigned Support reads/comments are denied; the administrator can read but cannot comment; status changes are denied for all roles. |
+| FR-03 | Employees shall view/comment only on their own tickets; Support shall view/comment only on tickets assigned or explicitly designated to the authenticated Support account; Administrators may view/comment on all tickets and assign tickets to active Support accounts. | Cross-owner employee reads/comments and unassigned Support reads/comments are denied; administrator comments and assignment are permission-checked and audited; status changes are denied for all roles. |
 | FR-04 | Ticket status changes shall remain disabled in the local demo. | Every authenticated status-change request fails without changing ticket data. |
 | FR-05 | The assistant shall answer supported ticket and company-document questions using the current authenticated user context. | A test question returns only ticket/document evidence available to that identity, or clearly reports that no authorized evidence is available. |
 | FR-06 | The assistant shall expose only explicitly defined, typed tools. | Tool discovery and execution tests show only the allow-listed MVP tools and no shell, arbitrary SQL, filesystem, or unrestricted network tool. |

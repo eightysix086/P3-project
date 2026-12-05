@@ -128,10 +128,14 @@ previously selected by the user and still bound to the currently connected
 Google identity. Search reads a bounded set of selected Docs on the backend and
 sends only relevant excerpts to the configured provider.
 
-The assistant's Calendar read and event-draft tools are exposed only when the
-current P3 user has a Google connection and the local setting is enabled.
-Calendar reads are bounded to 93 days and return at most 50 events. Drafts are
-checked for overlapping events and are never written until the user confirms
-the event card. Guest email invitations are sent only after that click. A
-read-only OAuth grant can still display events but must be upgraded by
-reconnecting before an event can be created.
+Calendar context and event drafting are available only when the local
+`ASSISTANT_GOOGLE_CALENDAR_ENABLED` setting is true and the current P3 user has
+a Google connection. A calendar-related question is read deterministically
+before model synthesis: vague upcoming-event questions use the next 30 days;
+an explicit ISO date range uses that range, up to 93 days. The provider gets at
+most 10 event summaries, while the Google read itself is capped at 50 events.
+No model call is made when the selected range has no events. Scheduling
+requests can still produce a draft, checked for overlaps; the app never writes
+it until the user confirms the event card. Guest email invitations are sent
+only after that click. A read-only OAuth grant can display events but must be
+upgraded by reconnecting before an event can be created.

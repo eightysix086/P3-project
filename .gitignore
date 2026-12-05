@@ -188,10 +188,12 @@ cython_debug/
 # VS Code workspace state (keep the shared Run and Debug profiles)
 .vscode/*
 !.vscode/launch.json
+!.vscode/tasks.json
 
 # Local environment files
 .env.*
 !.env.example
+!.env.compose.example
 
 # Local database dumps/backups
 *.sql.dump

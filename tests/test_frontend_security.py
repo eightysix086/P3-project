@@ -6,6 +6,8 @@ function bodies; they do not start a browser or execute DOM code.
 
 from pathlib import Path
 
+from fastapi.testclient import TestClient
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -57,16 +59,19 @@ def test_assistant_answer_and_source_rendering_uses_safe_text_sinks():
     region = _function_region(source, "renderAssistantResult")
     assert ".textContent = message" in region
     assert ".textContent = answer" in region
-    assert ".textContent = `${source.type" in region
+    assert "const label = `${prefix}: ${source.label} (${source.id})`" in region
+    assert "item.textContent = label" in region
     assert "innerHTML" not in region
     assert "insertAdjacentHTML" not in region
     assert "document.write(" not in region
 
 
-def test_assistant_frontend_sends_only_the_current_single_turn():
+def test_assistant_frontend_sends_the_active_chat_id_without_client_history():
     source = (ROOT / "app.js").read_text(encoding="utf-8")
     region = _function_region(source, "submitAssistantMessage")
-    assert 'body: JSON.stringify({ message })' in region
+    assert "const assistantRequestPayload = { message, conversation_id: activeAssistantChatId }" in region
+    assert "body: JSON.stringify(assistantRequestPayload)" in region
+    assert "assistantRequestPayload.context_google_doc_ids = assistantGoogleContextDocIds" in region
     assert "history" not in region
     assert "previous_response_id" not in region
     assert "renderAssistantResult" in region
@@ -82,3 +87,20 @@ def test_access_approval_and_audit_views_use_text_rendering_and_permission_gates
     assert "data-permission-link" in (ROOT / "index.html").read_text(encoding="utf-8")
     assert '"action_approval.review"' in source
     assert '"audit.read"' in source
+
+
+def test_web_shell_sets_browser_security_headers():
+    from app.main import app
+
+    with TestClient(app) as client:
+        response = client.get("/")
+
+    assert response.status_code == 200
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["X-Frame-Options"] == "DENY"
+    assert response.headers["Referrer-Policy"] == "no-referrer"
+    csp = response.headers["Content-Security-Policy"]
+    assert "default-src 'self'" in csp
+    assert "object-src 'none'" in csp
+    assert "frame-ancestors 'none'" in csp
+    assert "script-src 'self'" in csp

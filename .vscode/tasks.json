@@ -1,0 +1,16 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "P3: Stop Docker Database",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv/bin/python",
+      "args": ["-m", "app.compose_demo", "stop"],
+      "options": { "cwd": "${workspaceFolder}/backend" },
+      "windows": {
+        "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe"
+      },
+      "problemMatcher": []
+    }
+  ]
+}
