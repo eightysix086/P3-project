@@ -29,8 +29,10 @@ does not require `pgvector`.
    `SESSION_SECRET` of at least 32 characters. Never commit `.env`. If either
    role or database already exists, inspect it and preserve its data.
 4. In VS Code Run and Debug, choose **P3: Inspect local database**. For a new
-   empty database, choose **P3: Apply database migration**. If tables exist
-   without an Alembic revision, stop and review the database first.
+   empty database, choose **P3: Apply database migration**. For an existing
+   database with an older Alembic revision, back it up and apply the pending
+   migrations. If tables exist without an Alembic revision, review the
+   database before migrating.
 5. From `backend`, run this command on Windows:
    `..\.venv\Scripts\python.exe -m app.seed_demo_accounts --target p3_dev --env-file ..\.env`
    On macOS/Linux use:
@@ -104,9 +106,9 @@ Previously selected files are read only when bound to the same currently
 connected Google identity. See
 [Google Calendar and Drive setup](google-integrations.md).
 
-The app has no public sign-up, account deletion, password recovery, vector
-embeddings, or persistent assistant memory. The optional stateless assistant remains
-disabled for live provider calls by default. Private Google Docs and Calendar
+The app has no public sign-up, account deletion, password recovery, or vector
+embeddings. Assistant chat history is stored locally per Company X account.
+Live provider calls are disabled by default. Private Google Docs and Calendar
 content are separately excluded from the provider until documented and
 approved. Authorized reviewers can inspect
 minimized security events by correlation ID; account change audit records

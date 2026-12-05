@@ -204,3 +204,6 @@ cython_debug/
 p3-demo-credentials.local.json
 .p3-demo-credentials.local.json.*.tmp
 p3-session-secret.local
+
+# Downloaded Google OAuth client credentials
+client_secret*.json

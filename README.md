@@ -70,8 +70,9 @@ accounts consistent across group members.
    Keep `.env` private and uncommitted. If either role or database already
    exists, inspect it and preserve its data rather than recreating it.
 4. In VS Code Run and Debug, choose **P3: Inspect local database**. On a newly
-   created empty `p3_dev`, choose **P3: Apply database migration**. If it has
-   tables but no Alembic revision, stop and inspect it before migrating.
+   created empty `p3_dev`, choose **P3: Apply database migration**. For an
+   existing database on an older Alembic revision, back it up and apply the
+   pending migrations. If it has tables but no revision, review it first.
 5. From `backend`, run the idempotent seed command:
 
    ```powershell
@@ -102,7 +103,7 @@ for migration details.
 
 | Account | Role | Capability |
 |---|---|---|
-| `administrator.demo` | CEO Demo (`administrator`) | View all tickets and five CEO-only documents; manage synthetic demo accounts and role assignments. |
+| `administrator.demo` | CEO Demo (`administrator`) | View and comment on all tickets, assign or unassign tickets to active Support users, access all ten documents, and manage synthetic demo accounts and role assignments. |
 | `support.demo` | Support | View and comment only on tickets assigned to this Support account or explicitly designated to it; access five shared documents. Cannot create tickets or change status. |
 | `employee.demo` | Employee | Create tickets and view or comment only on tickets they own; access two shared documents. |
 
@@ -112,8 +113,8 @@ document access. Employees, Support, and Administrators can submit an access
 request under their database permissions. A request never grants access by
 itself: an approver other than the requester must approve the exact eight-hour
 grant, then the requester must execute it within ten minutes. The grant expires
-after eight hours; the request itself expires after 24 hours. Administrators
-retain their existing ticket read scope, and no role can change ticket status.
+after eight hours; the request itself expires after 24 hours. No role can
+change ticket status.
 
 The sign-in cards fill the username only. Each account still requires its
 password and the normal authentication flow. Permissions are loaded from the
@@ -138,9 +139,9 @@ creation, role changes, activation changes, authentication, retrieval, and
 approval events are audited. The restricted audit view filters minimized
 events by correlation ID. Application routes do not edit or delete these rows,
 but a database owner or compromised database credential could; retention is
-unresolved. Account deletion, password recovery, vector embeddings, and
-assistant memory are not implemented; current Google Docs retrieval uses fresh
-title and lexical chunk matching rather than a persistent vector index.
+unresolved. Google Docs retrieval uses fresh title and lexical chunk matching.
+Account deletion, password recovery, and vector embeddings remain outside the
+demo's scope.
 
 See [Authentication and Ticket API](docs/authentication-and-tickets.md),
 [Database Migrations](docs/database-migrations.md),

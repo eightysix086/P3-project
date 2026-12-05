@@ -311,8 +311,8 @@ def test_browser_chat_history_can_switch_create_and_delete(browser: Browser, app
     more.click()
     page.once("dialog", lambda dialog: dialog.accept())
     page.get_by_role("menuitem", name="Delete chat").click()
+    expect(page.get_by_role("button", name="Saved recipe", exact=True)).to_have_count(0)
     assert deleted == [f"/{old_id}"]
-    assert page.get_by_role("button", name="Saved recipe", exact=True).count() == 0
     context.close()
 
 

@@ -48,7 +48,9 @@ it for Google verification, or enable paid services as part of this setup.
    Docs through Drive API `files.export`; it does not call Google Docs API.
 2. Configure the Google Auth consent screen for the three test accounts. If
    the audience is in testing mode, add each test account as a test user. Keep
-   it in testing mode; do not publish or submit for verification.
+   it in testing mode; do not publish or submit for verification. External
+   apps in Testing use seven-day refresh tokens for these scopes. Reconnect
+   Google when access expires. [Google OAuth token expiration guidance](https://developers.google.com/identity/protocols/oauth2#expiration)
 3. Create an OAuth client with type **Web application** and add this exact
    authorized redirect URI:
 
@@ -77,8 +79,9 @@ scopes, Drive scope requirements, and Drive export here:
 
 ## Local settings
 
-Set the OAuth client values only in the ignored project `.env`; do not paste
-them into chat or source code:
+The group can share one Google Cloud project and OAuth web client. Each member
+sets the client values in their ignored `.env` for the native profile or
+`.env.compose` for Docker Demo. Share the secret through a secure channel.
 
 ```dotenv
 GOOGLE_CLIENT_ID=your-web-client-id
