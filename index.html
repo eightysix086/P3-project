@@ -1,298 +1,513 @@
-<!--
-	P3 Secure Support portal shell.
-	This document defines the login screen and the signed-in pages that app.js
-	controls. It communicates with the FastAPI backend only through app.js;
-	roles, permissions, document visibility, and security decisions are never
-	trusted from this markup. The forms and navigation are presentation surfaces
-	for tickets, the optional assistant, Google data, approvals, and audit review.
--->
+<!-- Tell the browser to use modern HTML rules when interpreting the page. The structure below provides the login and every workspace view. The stylesheet controls how they look, and app.js connects the forms and controls to FastAPI. -->
 <!doctype html>
+<!-- Start the page and tell the browser its main language. -->
 <html lang="en">
+<!-- Start the settings and resources the browser needs for this page. -->
 <head>
+	<!-- Tell the browser or search engines that text uses UTF-8. -->
 	<meta charset="utf-8">
+	<!-- Tell the browser or search engines how to size the page on mobile screens. -->
 	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<!-- Tell the browser or search engines what the portal is for. -->
 	<meta name="description" content="Company X secure support portal">
+	<!-- Set the text shown in the browser tab “Company X Secure Support”. -->
 	<title>Company X Secure Support</title>
-	<link rel="stylesheet" href="/assets/style.css?v=ticket-admin-assignment-20261204">
-	<script src="/assets/app.js?v=ticket-admin-assignment-20261204" defer></script>
+	<!-- Load the stylesheet that controls the portal’s appearance. -->
+	<link rel="stylesheet" href="/assets/style.css?v=ticket-review-drive-import">
+	<!-- Download app.js and run it after the browser has read the page markup. The JavaScript can then find the forms and buttons by their IDs and connect them to their actions. -->
+	<script src="/assets/app.js?v=calendar-chat-follow-ups" defer></script>
 </head>
+<!-- Start the content people can see or interact with. -->
 <body>
+	<!-- Start the sign-in screen the browser shows first. app.js uses the login-view ID to hide this screen once the server confirms the user’s session. -->
 	<main class="auth-shell" id="login-view">
+		<!-- Group the controls and text for auth card auth card demo. -->
 		<section class="auth-card auth-card-demo" aria-labelledby="login-title">
+			<!-- Group the elements for brand lockup auth brand. -->
 			<div class="brand-lockup auth-brand">
+				<!-- Group the elements “CX”. -->
 				<div class="brand-mark" aria-hidden="true">CX</div>
+				<!-- Group the elements. -->
 				<div>
+					<!-- Show this paragraph “Company X”. -->
 					<p class="brand-name">Company X</p>
+					<!-- Show this paragraph “Secure Support”. -->
 					<p class="brand-subtitle">Secure Support</p>
 				</div>
 			</div>
+			<!-- Show this paragraph “Local synthetic environment”. -->
 			<p class="eyebrow">Local synthetic environment</p>
+			<!-- Show this heading “Sign in to your demo workspace”. -->
 			<h1 id="login-title">Sign in to your demo workspace</h1>
+			<!-- Show this paragraph “Select your group-member demo account, then sign in with the shared …”. -->
 			<p class="intro-copy">Select your group-member demo account, then sign in with the shared public demo password documented for local development.</p>
+			<!-- Group the elements for synthetic demo accounts. -->
 			<div class="demo-account-grid" role="group" aria-label="Synthetic demo accounts">
+				<!-- Show one demo account choice. The data-demo-identity value gives app.js the sign-in name to place in the form. It still takes a correct password and a server check to open the workspace. -->
 				<button class="demo-account-card" type="button" data-demo-identity="administrator.demo" aria-pressed="false">
+					<!-- Mark up the inline text or icon for demo account top. -->
 					<span class="demo-account-top"><span class="demo-account-mark demo-mark-admin" aria-hidden="true">B</span><span class="role-chip">Administrator</span></span>
+					<!-- Visually emphasize this text “Bob”. -->
 					<strong class="demo-account-name">Bob</strong>
+					<!-- Mark up the inline text or icon “CEO Demo”. -->
 					<span class="demo-account-subtitle">CEO Demo</span>
+					<!-- Mark up the inline text or icon “View all tickets and demo documents, and manage synthetic demo accou…”. -->
 					<span class="demo-account-description">View all tickets and demo documents, and manage synthetic demo accounts.</span>
+					<!-- Mark up the inline text or icon “administrator.demo”. -->
 					<span class="demo-account-identity">administrator.demo</span>
 				</button>
+				<!-- Show one demo account choice. The data-demo-identity value gives app.js the sign-in name to place in the form. It still takes a correct password and a server check to open the workspace. -->
 				<button class="demo-account-card" type="button" data-demo-identity="employee.demo" aria-pressed="false">
+					<!-- Mark up the inline text or icon for demo account top. -->
 					<span class="demo-account-top"><span class="demo-account-mark demo-mark-employee" aria-hidden="true">J</span><span class="role-chip">Employee</span></span>
+					<!-- Visually emphasize this text “John”. -->
 					<strong class="demo-account-name">John</strong>
+					<!-- Mark up the inline text or icon “Employee Demo”. -->
 					<span class="demo-account-subtitle">Employee Demo</span>
+					<!-- Mark up the inline text or icon “Create tickets and view or comment only on tickets you own.”. -->
 					<span class="demo-account-description">Create tickets and view or comment only on tickets you own.</span>
+					<!-- Mark up the inline text or icon “employee.demo”. -->
 					<span class="demo-account-identity">employee.demo</span>
 				</button>
+				<!-- Show one demo account choice. The data-demo-identity value gives app.js the sign-in name to place in the form. It still takes a correct password and a server check to open the workspace. -->
 				<button class="demo-account-card" type="button" data-demo-identity="support.demo" aria-pressed="false">
+					<!-- Mark up the inline text or icon for demo account top. -->
 					<span class="demo-account-top"><span class="demo-account-mark demo-mark-support" aria-hidden="true">M</span><span class="role-chip">Support</span></span>
+					<!-- Visually emphasize this text “Michael”. -->
 					<strong class="demo-account-name">Michael</strong>
+					<!-- Mark up the inline text or icon “Support Demo”. -->
 					<span class="demo-account-subtitle">Support Demo</span>
+					<!-- Mark up the inline text or icon “View and comment only on tickets assigned or designated to Support.”. -->
 					<span class="demo-account-description">View and comment only on tickets assigned or designated to Support.</span>
+					<!-- Mark up the inline text or icon “support.demo”. -->
 					<span class="demo-account-identity">support.demo</span>
 				</button>
 			</div>
+			<!-- Show this paragraph for demo scope note. -->
 			<p class="demo-scope-note"><strong>Sign-in security:</strong> selecting a card fills the account name only. Every account still requires its local password; roles come from the database.</p>
+			<!-- Group the account name and password as one form. app.js listens for this form’s submit event and sends the values to the sign-in endpoint. -->
 			<form id="login-form">
+				<!-- Tie this label to the input with ID login-identity. Clicking the label moves focus to that input, and a screen reader can announce it as the field’s name. -->
 				<label for="login-identity">Account name</label>
+				<!-- Collect the sign-in name. The required and maxlength attributes tell the browser to expect a nonempty value of at most 255 characters before sending the form. -->
 				<input id="login-identity" name="identity_subject" autocomplete="username" required maxlength="255">
+				<!-- Tie this label to the input with ID login-password. Clicking the label moves focus to that input, and a screen reader can announce it as the field’s name. -->
 				<label for="login-password">Password</label>
+				<!-- Collect the current password and mask it on the screen. The browser checks that a value is present, and the server verifies the submitted password. -->
 				<input id="login-password" name="password" type="password" autocomplete="current-password" required maxlength="1024">
+				<!-- Provide an action the user can click “Sign in”. -->
 				<button class="primary-button" type="submit">Sign in</button>
+				<!-- Provide a place where JavaScript writes status or error text. The live announcement attribute lets screen-reader users hear updates as they happen. -->
 				<p id="login-message" class="form-message" role="alert" aria-live="polite"></p>
 			</form>
 		</section>
 	</main>
 
+	<!-- Hold the signed-in workspace. The hidden attribute keeps it off the screen initially. The browser removes that attribute after a successful session check, while the backend still verifies each request. -->
 	<div class="app-shell" id="app-shell" hidden>
-		<!-- The authenticated shell is hidden until app.js confirms the session. -->
+		<!-- Group the sidebar content for workspace navigation. -->
 		<aside class="sidebar" aria-label="Workspace navigation">
+			<!-- Provide a navigation link for company x assistant. -->
 			<a class="brand-lockup" href="#assistant" aria-label="Company X Assistant">
+				<!-- Mark up the inline text or icon “CX”. -->
 				<span class="brand-mark" aria-hidden="true">CX</span>
+				<!-- Mark up the inline text or icon. -->
 				<span><span class="brand-name">Company X</span><span class="brand-subtitle">Secure Support</span></span>
 			</a>
 
+			<!-- Group the links that switch between parts of the workspace. The label helps a screen-reader user identify the purpose of this navigation area. -->
 			<nav class="primary-nav" aria-label="Main navigation">
+				<!-- Group the elements for assistant nav group. -->
 				<div class="assistant-nav-group">
+					<!-- Point to a view in this document with a # address. JavaScript updates the active link and shows the matching view without loading a new HTML page. -->
 					<a class="nav-link is-active" href="#assistant" data-page-link="assistant" aria-current="page">
+						<!-- Draw this icon using shapes for nav icon. -->
 						<svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3.5 20 10v10.5h-5.2v-6.2H9.2v6.2H4V10l8-6.5Z"/></svg>
+						<!-- Mark up the inline text or icon “Assistant”. -->
 						<span>Assistant</span>
 					</a>
+					<!-- Group the controls and text for sidebar chats. -->
 					<section class="sidebar-chats" aria-labelledby="sidebar-chats-title">
+						<!-- Group the elements for sidebar chats heading. -->
 						<div class="sidebar-chats-heading"><h2 id="sidebar-chats-title">Chats</h2><button class="new-chat-button" id="new-assistant-chat" type="button" aria-label="New chat" title="New chat">+</button></div>
+						<!-- Group the elements for assistant chat list. -->
 						<div class="assistant-chat-list" id="assistant-chat-list" role="list"></div>
 					</section>
 				</div>
+				<!-- Point to a view in this document with a # address. JavaScript updates the active link and shows the matching view without loading a new HTML page. -->
 				<a class="nav-link" href="#tickets" data-page-link="tickets">
+					<!-- Draw this icon using shapes for nav icon. -->
 					<svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 4.5h14v15H5zM8.5 9h7M8.5 12.5h7M8.5 16h4"/></svg>
+					<!-- Mark up the inline text or icon “Tickets”. -->
 					<span>Tickets</span>
 				</a>
+				<!-- Point to a view in this document with a # address. JavaScript updates the active link and shows the matching view without loading a new HTML page. -->
 				<a class="nav-link" href="#calendar" data-page-link="calendar">
+					<!-- Draw this icon using shapes for nav icon. -->
 					<svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="15" rx="2"/><path d="M8 3.5v4M16 3.5v4M4 9.5h16M8 13h.01M12 13h.01M16 13h.01M8 16.5h.01M12 16.5h.01"/></svg>
+					<!-- Mark up the inline text or icon “Calendar”. -->
 					<span>Calendar</span>
 				</a>
+				<!-- Point to a view in this document with a # address. JavaScript updates the active link and shows the matching view without loading a new HTML page. -->
 				<a class="nav-link" href="#documents" data-page-link="documents">
+					<!-- Draw this icon using shapes for nav icon. -->
 					<svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3.5h8l4 4v13H6zM14 3.5v5h4M9 13h6M9 16.5h6"/></svg>
+					<!-- Mark up the inline text or icon “Documents”. -->
 					<span>Documents</span>
 				</a>
+				<!-- Give this navigation link a required permission. JavaScript uses that value to decide whether to show the link. The server independently checks requests made to the destination. -->
 				<a class="nav-link" href="#requests" data-page-link="requests" data-permission-link="access_request.create" hidden><span>Access requests</span></a>
+				<!-- Give this navigation link a required permission. JavaScript uses that value to decide whether to show the link. The server independently checks requests made to the destination. -->
 				<a class="nav-link" href="#approvals" data-page-link="approvals" data-permission-link="action_approval.review" hidden><span>Approvals</span></a>
+				<!-- Give this navigation link a required permission. JavaScript uses that value to decide whether to show the link. The server independently checks requests made to the destination. -->
 				<a class="nav-link" href="#audit" data-page-link="audit" data-permission-link="audit.read" hidden><span>Security audit</span></a>
 			</nav>
 
+			<!-- Group the elements for sidebar footer. -->
 			<div class="sidebar-footer">
+				<!-- Mark up the inline text or icon for connection indicator. -->
 				<span class="connection-indicator" aria-hidden="true"></span>
+				<!-- Group the elements. -->
 				<div><strong id="assistant-connection-state">Assistant offline</strong><span id="assistant-connection-summary">Prompts are not sent.</span></div>
 			</div>
 		</aside>
 
+		<!-- Group the elements for app main. -->
 		<div class="app-main">
+			<!-- Group the introductory or top-of-page content for topbar. -->
 			<header class="topbar">
+				<!-- Group the elements for mobile brand. -->
 				<div class="mobile-brand">
+					<!-- Mark up the inline text or icon “CX”. -->
 					<span class="brand-mark" aria-hidden="true">CX</span><span>Company X</span>
 				</div>
+				<!-- Group the elements for user menu. -->
 				<div class="user-menu">
+					<!-- Mark up the inline text or icon “U”. -->
 					<span class="avatar avatar-teal" id="user-avatar" aria-hidden="true">U</span>
+					<!-- Group the elements for user details. -->
 					<div class="user-details"><strong id="user-name">Loading</strong><small id="user-role"></small></div>
+					<!-- Provide an action the user can click “Log out”. -->
 					<button class="logout-button" id="logout-button" type="button">Log out</button>
 				</div>
 			</header>
 
+			<!-- Group the primary content for main content. -->
 			<main class="content-wrap" id="main-content" tabindex="-1">
+				<!-- Provide a place where JavaScript writes status or error text. The live announcement attribute lets screen-reader users hear updates as they happen. -->
 				<p class="app-message" id="app-message" role="status" aria-live="polite"></p>
 
+				<!-- Define the assistant view in the workspace. The data-page value is the label app.js compares with the address after # when deciding which view to show. -->
 				<section class="page assistant-page" id="assistant-page" data-page="assistant" aria-labelledby="assistant-title" hidden>
-					<!-- Assistant conversations are private to the signed-in user. -->
+					<!-- Group the elements for assistant content. -->
 					<div class="assistant-content">
+						<!-- Group the elements for assistant emblem. -->
 						<div class="assistant-emblem" aria-hidden="true">
+							<!-- Group the elements for emblem orbit orbit one. -->
 							<div class="emblem-orbit orbit-one"></div>
+							<!-- Group the elements for emblem orbit orbit two. -->
 							<div class="emblem-orbit orbit-two"></div>
+							<!-- Group the elements for emblem core. -->
 							<div class="emblem-core"><span>CX</span></div>
 						</div>
+						<!-- Show this paragraph “Company X · AI assistant”. -->
 						<p class="eyebrow">Company X · AI assistant</p>
+						<!-- Show this heading “How can I help?”. -->
 						<h1 id="assistant-title" tabindex="-1">How can I help?</h1>
+						<!-- Show this paragraph “Ask about your work, tickets, and company resources.”. -->
 						<p class="assistant-intro">Ask about your work, tickets, and company resources.</p>
+						<!-- Provide a place where JavaScript writes status or error text. The live announcement attribute lets screen-reader users hear updates as they happen. -->
 						<div class="assistant-transcript" id="assistant-transcript" aria-live="polite" aria-relevant="additions text"></div>
+						<!-- Group inputs that the user can submit together for assistant prompt. -->
 						<form class="prompt-composer" id="assistant-form" aria-label="Assistant prompt">
+							<!-- Tie this label to the input with ID assistant-prompt. Clicking the label moves focus to that input, and a screen reader can announce it as the field’s name. -->
 							<label class="sr-only" for="assistant-prompt">Write a message to the assistant</label>
+							<!-- Provide a box for entering several lines of text for assistant prompt. -->
 							<textarea id="assistant-prompt" rows="1" maxlength="2000" autocomplete="off" placeholder="Message Company X AI…" aria-describedby="assistant-connection-note" required></textarea>
+							<!-- Provide an action the user can click for send message. -->
 							<button class="send-button" id="assistant-send" type="submit" disabled aria-label="Send message">
+								<!-- Draw this icon using shapes. -->
 								<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>
 							</button>
 						</form>
+						<!-- Show this paragraph for assistant connection note. -->
 						<p class="connection-note" id="assistant-connection-note"><span class="connection-note-dot" aria-hidden="true"></span>Checking assistant availability…</p>
 					</div>
 				</section>
 
+				<!-- Define the tickets view in the workspace. The data-page value is the label app.js compares with the address after # when deciding which view to show. -->
 				<section class="page secondary-page" id="tickets-page" data-page="tickets" aria-labelledby="tickets-title" hidden>
+					<!-- Group the elements for page heading. -->
 					<div class="page-heading">
+						<!-- Provide a navigation link for back link. -->
 						<a class="back-link" href="#assistant"><span aria-hidden="true">←</span> Back to Assistant</a>
+						<!-- Show this paragraph “Workspace”. -->
 						<p class="eyebrow">Workspace</p>
+						<!-- Show this heading “Tickets”. -->
 						<h1 id="tickets-title" tabindex="-1">Tickets</h1>
+						<!-- Show this paragraph “Create a support request or open a ticket you are allowed to access.”. -->
 						<p class="page-description">Create a support request or open a ticket you are allowed to access.</p>
 					</div>
+					<!-- Group the elements for ticket guidance surface. -->
 					<div class="ticket-guidance surface">
+						<!-- Visually emphasize this text “How tickets work”. -->
 						<strong>How tickets work</strong>
+						<!-- Show this paragraph “Loading your ticket access…”. -->
 						<p id="ticket-scope-description">Loading your ticket access…</p>
-						<p class="ticket-status-note">Ticket status changes are disabled in this demo. You can still add comments when your role permits.</p>
+					<!-- Show this paragraph “Assistant ticket requests can be approved or rejected in their detai…”. -->
+					<p class="ticket-status-note">Assistant ticket requests can be approved or rejected in their details. Meeting approval records a decision in P3.</p>
 					</div>
+					<!-- Group the controls and text for ticket create panel and keep it hidden initially. -->
 					<section class="surface ticket-create-panel" id="ticket-create-panel" aria-labelledby="ticket-create-title" hidden>
+						<!-- Group the elements for surface heading. -->
 						<div class="surface-heading"><div><p class="eyebrow">Employee request</p><h2 id="ticket-create-title">Create a support ticket</h2></div></div>
+						<!-- Group inputs that the user can submit together for ticket create form. -->
 						<form class="ticket-create-form" id="ticket-create-form">
+							<!-- Tie this label to the input with ID ticket-subject. Clicking the label moves focus to that input, and a screen reader can announce it as the field’s name. -->
 							<label for="ticket-subject">What do you need help with?</label>
+							<!-- Provide an input where the user can enter or select a value for ticket subject. -->
 							<input id="ticket-subject" name="subject" maxlength="200" required>
+							<!-- Tie this label to the input with ID ticket-description-input. Clicking the label moves focus to that input, and a screen reader can announce it as the field’s name. -->
 							<label for="ticket-description-input">Describe the issue</label>
+							<!-- Provide a box for entering several lines of text for ticket description input. -->
 							<textarea id="ticket-description-input" name="description" rows="4" maxlength="10000" required></textarea>
+							<!-- Show this paragraph “Your ticket will be visible to you. Support can see it after it is a…”. -->
 							<p class="ticket-form-hint">Your ticket will be visible to you. Support can see it after it is assigned or designated to them.</p>
+							<!-- Provide an action the user can click “Create ticket”. -->
 							<button class="primary-button" type="submit">Create ticket</button>
 						</form>
 					</section>
+					<!-- Provide a place where JavaScript writes status or error text. The live announcement attribute lets screen-reader users hear updates as they happen. -->
 					<p class="view-message" id="ticket-message" role="status" aria-live="polite"></p>
+					<!-- Group the elements for ticket layout. -->
 					<div class="ticket-layout">
+						<!-- Group the controls and text for surface ticket list panel. -->
 						<section class="surface ticket-list-panel" aria-labelledby="ticket-list-title">
+							<!-- Group the elements for surface heading. -->
 							<div class="surface-heading"><div><p class="eyebrow">Your workspace</p><h2 id="ticket-list-title">Available tickets</h2></div><span class="quiet-label" id="ticket-load-state"></span></div>
+							<!-- Group entries in a list for tickets. -->
 							<ul class="ticket-list" id="ticket-list" aria-label="Tickets"></ul>
+							<!-- Group the elements for ticket empty and keep it hidden initially. -->
 							<div class="empty-state" id="ticket-empty" hidden><span class="empty-icon" aria-hidden="true">▤</span><strong>No tickets available</strong><p>There are no tickets to show in this view.</p></div>
 						</section>
+						<!-- Add a article element for ticket detail and keep it hidden initially. -->
 						<article class="surface ticket-detail" id="ticket-detail" aria-labelledby="ticket-detail-title" hidden>
+							<!-- Group the elements for surface heading detail heading. -->
 							<div class="surface-heading detail-heading"><div><p class="eyebrow">Ticket details</p><h2 id="ticket-detail-title">Select a ticket</h2></div></div>
+							<!-- Show this paragraph for ticket meta. -->
 							<p class="ticket-meta" id="ticket-meta"></p>
+							<!-- Group the elements for ticket description. -->
 							<div class="ticket-description" id="ticket-description"></div>
-							<form class="ticket-assignment-form" id="ticket-assignment-form" hidden>
-								<label for="ticket-assignee">Assigned Support user</label>
+							<!-- Group inputs that the user can submit together for review ticket request and keep it hidden initially. -->
+							<form class="ticket-assignment-form" id="ticket-review-form" aria-label="Review ticket request" hidden>
+								<!-- Group the elements for ticket assignment controls. -->
 								<div class="ticket-assignment-controls">
+									<!-- Provide an action the user can click “Approve request”. -->
+									<button class="primary-button" type="submit" value="approved">Approve request</button>
+									<!-- Provide an action the user can click “Reject request”. -->
+									<button class="quiet-button" type="submit" value="rejected">Reject request</button>
+								</div>
+							</form>
+							<!-- Group inputs that the user can submit together for ticket assignment form and keep it hidden initially. -->
+							<form class="ticket-assignment-form" id="ticket-assignment-form" hidden>
+								<!-- Tie this label to the input with ID ticket-assignee. Clicking the label moves focus to that input, and a screen reader can announce it as the field’s name. -->
+								<label for="ticket-assignee">Assigned Support user</label>
+								<!-- Group the elements for ticket assignment controls. -->
+								<div class="ticket-assignment-controls">
+									<!-- Provide a menu with predefined choices for ticket assignee. -->
 									<select id="ticket-assignee" name="support_user_id"><option value="">Unassigned</option></select>
+									<!-- Provide an action the user can click “Save assignment”. -->
 									<button class="secondary-button" type="submit">Save assignment</button>
 								</div>
+								<!-- Show this paragraph “Only active Support accounts can be selected. Reassignment removes p…”. -->
 								<p class="ticket-form-hint">Only active Support accounts can be selected. Reassignment removes previous Support designations.</p>
 							</form>
+							<!-- Group the controls and text for comments section. -->
 							<section class="comments-section" aria-labelledby="comments-title"><h3 id="comments-title">Comments</h3><ol class="comment-list" id="comment-list"></ol></section>
+							<!-- Group inputs that the user can submit together for comment form and keep it hidden initially. -->
 							<form class="comment-form" id="comment-form" hidden>
+								<!-- Tie this label to the input with ID comment-body. Clicking the label moves focus to that input, and a screen reader can announce it as the field’s name. -->
 								<label for="comment-body">Add a comment</label>
+								<!-- Provide a box for entering several lines of text for comment body. -->
 								<textarea id="comment-body" name="body" rows="3" maxlength="5000" required></textarea>
+								<!-- Provide an action the user can click “Add comment”. -->
 								<button class="secondary-button" type="submit">Add comment</button>
 							</form>
 						</article>
 					</div>
 				</section>
 
+				<!-- Define the calendar view in the workspace. The data-page value is the label app.js compares with the address after # when deciding which view to show. -->
 				<section class="page secondary-page" id="calendar-page" data-page="calendar" aria-labelledby="calendar-title" hidden>
+					<!-- Group the elements for page heading. -->
 					<div class="page-heading">
+						<!-- Provide a navigation link for back link. -->
 						<a class="back-link" href="#assistant"><span aria-hidden="true">←</span> Back to Assistant</a>
+						<!-- Show this paragraph “Workspace”. -->
 						<p class="eyebrow">Workspace</p>
+						<!-- Show this heading “Calendar”. -->
 						<h1 id="calendar-title" tabindex="-1">Calendar</h1>
+						<!-- Show this paragraph “View your connected calendar and add meetings after you review and c…”. -->
 						<p class="page-description">View your connected calendar and add meetings after you review and confirm them.</p>
 					</div>
+					<!-- Group the controls and text for surface integration card. -->
 					<section class="surface integration-card" aria-labelledby="calendar-connection-title">
+						<!-- Provide a place where JavaScript writes status or error text. The live announcement attribute lets screen-reader users hear updates as they happen. -->
 						<div class="integration-copy"><p class="eyebrow">Google Calendar</p><h2 id="calendar-connection-title">Calendar connection</h2><p id="calendar-connection-state" role="status" aria-live="polite">Checking connection…</p></div>
+						<!-- Group the elements for calendar connection actions. -->
 						<div class="integration-actions" id="calendar-connection-actions"></div>
 					</section>
+					<!-- Provide a place where JavaScript writes status or error text. The live announcement attribute lets screen-reader users hear updates as they happen. -->
 					<p class="view-message" id="calendar-message" role="status" aria-live="polite"></p>
+					<!-- Group the controls and text for surface calendar surface. -->
 					<section class="surface calendar-surface" aria-labelledby="calendar-month">
+						<!-- Group the elements for calendar toolbar. -->
 						<div class="calendar-toolbar">
+							<!-- Show this heading for calendar month. -->
 							<h2 id="calendar-month"></h2>
+							<!-- Group the elements for calendar month controls. -->
 							<div class="calendar-controls" role="group" aria-label="Calendar month controls">
+								<!-- Provide an action the user can click “‹”. -->
 								<button class="calendar-button" id="previous-month" type="button" aria-label="Previous month">‹</button>
+								<!-- Provide an action the user can click “›”. -->
 								<button class="calendar-button" id="next-month" type="button" aria-label="Next month">›</button>
 							</div>
 						</div>
+						<!-- Group the elements for calendar table wrap. -->
 						<div class="calendar-table-wrap">
+							<!-- Add a table element for calendar table. -->
 							<table class="calendar-table" aria-labelledby="calendar-month">
+								<!-- Add a caption element “Monthly calendar dates”. -->
 								<caption class="sr-only">Monthly calendar dates</caption>
+								<!-- Add a thead element. -->
 								<thead><tr><th scope="col">Mon</th><th scope="col">Tue</th><th scope="col">Wed</th><th scope="col">Thu</th><th scope="col">Fri</th><th scope="col">Sat</th><th scope="col">Sun</th></tr></thead>
+								<!-- Add a tbody element for calendar days. -->
 								<tbody id="calendar-days"></tbody>
 							</table>
 						</div>
+					<!-- Show this paragraph for calendar events empty. -->
 					<p class="calendar-empty" id="calendar-events-empty"><span class="calendar-empty-mark" aria-hidden="true">○</span>No events in this month.</p>
+					<!-- Group entries in a list for calendar events. -->
 					<ul class="calendar-event-list" id="calendar-event-list" aria-label="Calendar events"></ul>
 					</section>
 				</section>
 
+				<!-- Define the documents view in the workspace. The data-page value is the label app.js compares with the address after # when deciding which view to show. -->
 				<section class="page secondary-page" id="documents-page" data-page="documents" aria-labelledby="documents-title" hidden>
+					<!-- Group the elements for page heading. -->
 					<div class="page-heading">
+						<!-- Provide a navigation link for back link. -->
 						<a class="back-link" href="#assistant"><span aria-hidden="true">←</span> Back to Assistant</a>
+						<!-- Show this paragraph “Workspace”. -->
 						<p class="eyebrow">Workspace</p>
+						<!-- Show this heading “Documents”. -->
 						<h1 id="documents-title" tabindex="-1">Documents</h1>
+						<!-- Show this paragraph “Only documents available to your signed-in account are shown.”. -->
 						<p class="page-description">Only documents available to your signed-in account are shown.</p>
 					</div>
+					<!-- Group the controls and text for surface integration card. -->
 					<section class="surface integration-card" aria-labelledby="drive-connection-title">
+						<!-- Provide a place where JavaScript writes status or error text. The live announcement attribute lets screen-reader users hear updates as they happen. -->
 						<div class="integration-copy"><p class="eyebrow">Google Drive</p><h2 id="drive-connection-title">Drive connection</h2><p id="drive-connection-state" role="status" aria-live="polite">Checking connection…</p></div>
+						<!-- Group the elements for drive connection actions. -->
 						<div class="integration-actions" id="drive-connection-actions"></div>
 					</section>
+					<!-- Provide a place where JavaScript writes status or error text. The live announcement attribute lets screen-reader users hear updates as they happen. -->
 					<p class="view-message" id="documents-message" role="status" aria-live="polite"></p>
+					<!-- Group the controls and text for surface documents panel. -->
 					<section class="surface documents-panel" aria-labelledby="library-title">
+						<!-- Group the elements for surface heading document heading. -->
 						<div class="surface-heading document-heading"><div><p class="eyebrow">P3 document library</p><h2 id="library-title">Available documents</h2></div><span class="quiet-label" id="document-load-state"></span></div>
+						<!-- Group inputs that the user can submit together for document search form. -->
 						<form class="document-search" id="document-search-form" role="search">
+							<!-- Tie this label to the input with ID document-search-input. Clicking the label moves focus to that input, and a screen reader can announce it as the field’s name. -->
 							<label for="document-search-input">Search available documents</label>
+							<!-- Group the elements. -->
 							<div><input id="document-search-input" type="search" maxlength="120" autocomplete="off" placeholder="Search documents"><button class="secondary-button" type="submit">Search</button></div>
 						</form>
+						<!-- Group entries in a list for available p3 documents. -->
 						<ul class="document-list" id="document-list" aria-label="Available P3 documents"></ul>
+						<!-- Group the elements for document empty and keep it hidden initially. -->
 						<div class="empty-state document-list-empty" id="document-empty" hidden><span class="document-icon" aria-hidden="true">▧</span><strong>No documents available</strong><p>No documents match this account or search.</p></div>
 					</section>
+					<!-- Group the controls and text for surface documents panel drive panel. -->
 					<section class="surface documents-panel drive-panel" aria-labelledby="drive-files-title">
+						<!-- Group the elements for surface heading document heading. -->
 						<div class="surface-heading document-heading"><div><p class="eyebrow">Connected Google Drive</p><h2 id="drive-files-title">Choose Google Docs</h2></div></div>
+						<!-- Show this paragraph “Choose a Google Doc to add it to this P3 account. Click its title to…”. -->
 						<p class="integration-hint" id="drive-selection-note">Choose a Google Doc to add it to this P3 account. Click its title to select it.</p>
+						<!-- Group the elements for drive chooser launch. -->
 						<div class="drive-chooser-launch"><button class="secondary-button" id="open-drive-chooser" type="button" disabled>Choose a document from your Drive</button></div>
 					</section>
+					<!-- Define a popup dialog for drive chooser dialog. -->
 					<dialog class="drive-chooser-dialog" id="drive-chooser-dialog" aria-labelledby="drive-chooser-title">
+						<!-- Group the elements for drive chooser content. -->
 						<div class="drive-chooser-content">
+							<!-- Group the elements for surface heading document heading. -->
 							<div class="surface-heading document-heading"><div><p class="eyebrow">Google Drive</p><h2 id="drive-chooser-title">Choose a document from your Drive</h2></div><button class="quiet-button" id="close-drive-chooser" type="button">Close</button></div>
+							<!-- Group inputs that the user can submit together for drive chooser search form. -->
 							<form class="document-search" id="drive-chooser-search-form" role="search">
+								<!-- Tie this label to the input with ID drive-chooser-search. Clicking the label moves focus to that input, and a screen reader can announce it as the field’s name. -->
 								<label for="drive-chooser-search">Search Google Docs</label>
+								<!-- Group the elements. -->
 								<div><input id="drive-chooser-search" type="search" maxlength="120" autocomplete="off" placeholder="Search by document name"><button class="secondary-button" type="submit">Search</button></div>
 							</form>
+							<!-- Provide a place where JavaScript writes status or error text. The live announcement attribute lets screen-reader users hear updates as they happen. -->
 							<p class="view-message" id="drive-chooser-status" role="status" aria-live="polite"></p>
+							<!-- Group entries in a list for Google docs in your drive. -->
 							<ul class="document-list" id="drive-chooser-list" aria-label="Google Docs in your Drive"></ul>
+							<!-- Group the elements for drive chooser empty and keep it hidden initially. -->
 							<div class="empty-state document-list-empty" id="drive-chooser-empty" hidden><span class="document-icon" aria-hidden="true">▧</span><strong>No Google Docs found</strong><p>Try another name or refresh the list.</p></div>
+							<!-- Provide a place where JavaScript writes status or error text. The live announcement attribute lets screen-reader users hear updates as they happen. -->
 							<div class="drive-chooser-footer"><span class="quiet-label" id="drive-chooser-load-state" aria-live="polite"></span><button class="secondary-button" id="refresh-drive-files" type="button">Refresh</button><button class="secondary-button" id="drive-chooser-more" type="button" hidden>Load more</button></div>
 						</div>
 					</dialog>
+					<!-- Group the controls and text for surface documents panel drive panel. -->
 					<section class="surface documents-panel drive-panel" aria-labelledby="selected-drive-files-title">
-						<div class="surface-heading document-heading"><div><p class="eyebrow">Selected files</p><h2 id="selected-drive-files-title">Added to P3</h2></div></div>
+						<!-- Group the elements for surface heading document heading. -->
+						<div class="surface-heading document-heading"><div><p class="eyebrow">Selected files</p><h2 id="selected-drive-files-title">Private Drive selections</h2></div></div>
+						<!-- Show this paragraph “Import a selected Google Doc to make a copy available to you and the…”. -->
+						<p class="ticket-form-hint">Import a selected Google Doc to make a copy available to you and the CEO in the Company X library.</p>
+						<!-- Group entries in a list for selected Google docs. -->
 						<ul class="document-list" id="drive-document-list" aria-label="Selected Google Docs"></ul>
+						<!-- Group the elements for drive document empty. -->
 						<div class="empty-state document-list-empty" id="drive-document-empty"><span class="document-icon" aria-hidden="true">▧</span><strong>No Google Docs added</strong><p>Choose an available Google Doc above to add it to this P3 account.</p></div>
 					</section>
+					<!-- Add a article element for document detail panel and keep it hidden initially. -->
 					<article class="surface document-detail-panel" id="document-detail-panel" aria-labelledby="document-detail-title" hidden>
+						<!-- Group the elements for surface heading detail heading. -->
 						<div class="surface-heading detail-heading"><div><p class="eyebrow" id="document-detail-source">Document</p><h2 id="document-detail-title">Document title</h2></div><button class="quiet-button" id="close-document-detail" type="button">Close</button></div>
+						<!-- Provide a place where JavaScript writes status or error text. The live announcement attribute lets screen-reader users hear updates as they happen. -->
 						<p class="view-message" id="document-detail-message" role="status" aria-live="polite"></p>
+						<!-- Add a pre element for document detail body. -->
 						<pre class="document-body" id="document-detail-body"></pre>
 					</article>
 					</section>
 				</section>
 
+				<!-- Define the requests view in the workspace. The data-page value is the label app.js compares with the address after # when deciding which view to show. -->
 				<section class="page secondary-page" data-page="requests" aria-labelledby="requests-title" hidden>
+					<!-- Group the elements for page heading. -->
 					<div class="page-heading"><p class="eyebrow">Workspace</p><h1 id="requests-title" tabindex="-1">Access requests</h1><p class="page-description">Requests are reviewed by an authorized person. Submitting one does not grant document access.</p></div>
+					<!-- Group the controls and text for surface integration card. -->
 					<section class="surface integration-card"><form id="access-request-form" class="comment-form"><label for="access-request-document">Synthetic document ID</label><input id="access-request-document" required maxlength="36" minlength="36" autocomplete="off"><label for="access-request-justification">Business justification</label><textarea id="access-request-justification" required minlength="10" maxlength="1000" rows="3"></textarea><button class="secondary-button" type="submit">Submit request</button></form></section>
+					<!-- Provide a place where JavaScript writes status or error text. The live announcement attribute lets screen-reader users hear updates as they happen. -->
 					<p class="view-message" id="access-request-message" role="status" aria-live="polite"></p><section class="surface"><h2>Your recent requests</h2><ul id="own-access-requests" class="document-list"></ul></section>
 				</section>
 
+				<!-- Define the approvals view in the workspace. The data-page value is the label app.js compares with the address after # when deciding which view to show. -->
 				<section class="page secondary-page" data-page="approvals" aria-labelledby="approvals-title" hidden>
+					<!-- Group the elements for page heading. -->
 					<div class="page-heading"><p class="eyebrow">Restricted review</p><h1 id="approvals-title" tabindex="-1">Human approvals</h1><p class="page-description">Review the exact requester, synthetic document, justification, and fixed eight-hour access duration.</p></div>
+					<!-- Provide a place where JavaScript writes status or error text. The live announcement attribute lets screen-reader users hear updates as they happen. -->
 					<p class="view-message" id="approvals-message" role="status" aria-live="polite"></p><section class="surface"><ul id="approval-queue" class="document-list"></ul></section>
 				</section>
 
+				<!-- Define the audit view in the workspace. The data-page value is the label app.js compares with the address after # when deciding which view to show. -->
 				<section class="page secondary-page" data-page="audit" aria-labelledby="audit-title" hidden>
+					<!-- Group the elements for page heading. -->
 					<div class="page-heading"><p class="eyebrow">Restricted review</p><h1 id="audit-title" tabindex="-1">Security audit</h1><p class="page-description">Search minimized events using the correlation ID returned by an API request.</p></div>
+					<!-- Provide a place where JavaScript writes status or error text. The live announcement attribute lets screen-reader users hear updates as they happen. -->
 					<form id="audit-search-form" class="document-search"><label for="audit-correlation">Correlation ID (optional)</label><div><input id="audit-correlation" maxlength="36" autocomplete="off"><button class="secondary-button" type="submit">Load events</button></div></form><p class="view-message" id="audit-message" role="status" aria-live="polite"></p><section class="surface"><ul id="audit-events" class="document-list"></ul></section>
 				</section>
 			</main>

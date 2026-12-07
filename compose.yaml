@@ -1,29 +1,50 @@
-# Cross-platform local development stack. Each clone gets its own PostgreSQL
-# volume. The host port is deliberately separate from native PostgreSQL (5433)
-# and the isolated Phase 1 test database.
+# Docker Compose reads this file to launch a local PostgreSQL container. The database is reachable on a
+# loopback port of the host and stores its files in a named volume. The initialization script creates a
+# separate app login the first time PostgreSQL creates the volume.
+# List the containers Docker Compose starts for this project.
 services:
+  # Name the database service db so Compose can refer to it.
   db:
+    # Start the database from this PostgreSQL image and version.
     image: postgres:18.7-bookworm
+    # Pass the following startup settings to PostgreSQL and its initialization script.
     environment:
+      # Create the built-in database used by the initialization script.
       POSTGRES_DB: postgres
+      # Create the administrative database account used during setup.
       POSTGRES_USER: postgres
+      # Require a local password for the administrative database account.
       POSTGRES_PASSWORD: ${COMPOSE_POSTGRES_ADMIN_PASSWORD:?Start the demo once to generate .env.compose}
+      # Give the initialization script the separate application account name.
       P3_APP_USER: ${POSTGRES_USER:?POSTGRES_USER must be p3_dev}
+      # Give the initialization script the application account password.
       P3_APP_PASSWORD: ${POSTGRES_PASSWORD:?Set a local app password}
+    # Publish a port so the backend on this machine can reach PostgreSQL.
     ports:
+      # Expose the database on this machine only, using port 55432 by default and forwarding to port 5432 in the container.
       - "127.0.0.1:${COMPOSE_DATABASE_PORT:-55432}:5432"
+    # Declare storage for the database files and the startup script mount.
     volumes:
+      # Keep database files in a named Docker volume across restarts.
       - p3_postgres18_data:/var/lib/postgresql
+      # Mount the first-run setup script where PostgreSQL will find it and make that mount read-only.
       - ./backend/initdb/01-create-p3-app.sh:/docker-entrypoint-initdb.d/01-create-p3-app.sh:ro
+    # Have Docker periodically check whether PostgreSQL accepts connections.
     healthcheck:
+      # Ask PostgreSQL whether it is ready to accept connections.
       test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      # Run the readiness check every five seconds.
       interval: 5s
+      # Allow each readiness check up to three seconds to finish.
       timeout: 3s
+      # Wait for up to twelve failed checks before marking the service unhealthy.
       retries: 12
+      # Give PostgreSQL five seconds to start before failures count.
       start_period: 5s
+    # Restart this service automatically unless someone stopped it.
     restart: unless-stopped
 
+# Declare storage for the database files and the startup script mount.
 volumes:
-  # PostgreSQL 18 stores its versioned cluster under /var/lib/postgresql.
-  # This new volume leaves any older pgvector/PostgreSQL 16 volume untouched.
+  # Declare the named storage used for PostgreSQL 18 data.
   p3_postgres18_data:

@@ -1,5 +1,9 @@
+# Install the regular backend packages before adding test tools.
 -r requirements.txt
 
+# Discover and run the automated tests.
 pytest>=8.3,<9
+# Provide the HTTP client used by the web test client.
 httpx2>=2,<3
+# Drive a real browser for tests that simulate user interactions.
 playwright>=1.54,<2

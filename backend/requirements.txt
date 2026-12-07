@@ -1,9 +1,18 @@
+# Provide the web framework that receives requests and builds responses.
 fastapi==0.143.0
+# Provide tools for defining and working with database structures.
 SQLAlchemy==2.1.5
+# Provide the command that upgrades or downgrades database structure.
 alembic==1.20.0
+# Provide the Python connection to PostgreSQL, including its packaged binary.
 psycopg[binary]==3.3.6
+# Sign browser session data so the server can check whether it was altered.
 itsdangerous==2.2.0
+# Provide Argon2 password hashing and password verification.
 pwdlib[argon2]==0.3.1
+# Run the FastAPI app as a web server.
 uvicorn==0.53.0
+# Provide encryption tools used for sensitive Google credentials.
 cryptography==50.0.2
+# Provide the client library for the optional OpenAI provider.
 openai>=2.0,<3.0

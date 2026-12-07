@@ -7,9 +7,20 @@ synthetic demo-account management, and an optional assistant backed by local
 Ollama. Assistant provider calls and Google content are disabled by default;
 OpenAI is an optional provider that may incur charges. Public registration,
 arbitrary file writes, and ticket status changes are not enabled. Calendar
-event creation is limited to a reviewed draft and explicit confirmation. A
+event creation uses an expiring server-side approval for the exact reviewed event. A
 narrow human-reviewed workflow can grant temporary access to one synthetic
 document.
+
+Employees can draft support or meeting tickets from the assistant and
+confirm submission. Administrators approve or reject submitted requests
+from **Tickets**. A selected Google Doc can be published to the Company X
+library with **Import for CEO**, making the local copy available to the
+publisher and administrators. Administrators, Support and Employees can also
+draft an internal document in the assistant. For example, enter
+“Create a document called Meeting Notes with content: Review on Friday.”
+Review the editable title and body, then select **Save document**. The saved
+document is visible to its author and Company X administrators. See the [local demo guide](docs/demo-guide.md)
+and [Google integration guide](docs/google-integrations.md).
 
 ## Recommended setup: local PostgreSQL
 
@@ -103,7 +114,7 @@ for migration details.
 
 | Account | Role | Capability |
 |---|---|---|
-| `administrator.demo` | CEO Demo (`administrator`) | View and comment on all tickets, assign or unassign tickets to active Support users, access all ten documents, and manage synthetic demo accounts and role assignments. |
+| `administrator.demo` | CEO Demo (`administrator`) | View and comment on all tickets, assign them to active Support users, review submitted requests, read all built-in documents and company Drive imports, and manage synthetic demo accounts. |
 | `support.demo` | Support | View and comment only on tickets assigned to this Support account or explicitly designated to it; access five shared documents. Cannot create tickets or change status. |
 | `employee.demo` | Employee | Create tickets and view or comment only on tickets they own; access two shared documents. |
 
@@ -127,8 +138,11 @@ administrator form accepts only synthetic `.demo` account names, derives its
 display name and `example.test` email server-side, and does not accept a
 display name, password, email, or synthetic-account flag from the browser.
 
-Ticket status changes remain disabled and fail closed in the API for every
-role. Ten synthetic documents live in PostgreSQL and are protected by
+Ticket lifecycle status changes remain disabled. The request review
+records a separate decision. Signing out revokes the active server-side session. Sessions expire after
+eight hours, and upgrading to the new session schema requires signing in again.
+Password verification is limited to eight attempts per source and account
+name per five-minute window. Ten built-in synthetic documents live in PostgreSQL and are protected by
 backend-enforced role grants for listing, search, details, and downloads.
 Google Calendar and Drive connections belong to individual P3 users. OAuth
 tokens remain server-side and encrypted. The assistant retrieves bounded
@@ -162,8 +176,9 @@ answer from Docs explicitly selected in P3, also set
 `ASSISTANT_GOOGLE_DOCS_ENABLED=true`; set
 `ASSISTANT_GOOGLE_CALENDAR_ENABLED=true` to enable Calendar context. Restart
 the corresponding VS Code profile after changing settings. Calendar questions
-read the signed-in user's primary calendar for the next 30 days by default, or
-an explicitly requested ISO date range (up to 93 days). Event creation also
+read the signed-in user's primary calendar for the next 30 days by default.
+Today, tomorrow and next week use the browser's time zone. The assistant also
+accepts explicit ISO date ranges (up to 93 days). Event creation also
 requires reconnecting Google and approving the owned-calendar event scope;
 each proposed event still waits for a confirmation click.
 

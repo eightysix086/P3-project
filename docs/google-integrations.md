@@ -11,7 +11,9 @@ callback is bound to that P3 session and uses the configured local redirect:
 
 - Calendar reads use the connected user's primary calendar. The assistant can
   prepare an event draft, checks for overlaps, and waits for a separate
-  confirmation click before creating it. The app does not edit or delete
+  confirmation click before creating it. The server stores the exact parameters
+  and binds the approval to the current P3 user and connected Google identity.
+  Approval expires ten minutes after the draft is stored. The app does not edit or delete
   events. Guest invitations are sent only when exact email addresses were
   supplied in the user's prompt and the confirmation button is clicked.
 - The backend stores Google access and refresh tokens encrypted. They are
@@ -113,6 +115,21 @@ user's connection and selected-file references and asks Google to revoke the
 refresh token. If Google cannot confirm revocation, remove Company X from that
 Google account's third-party connections.
 
+## Publish a company document for CEO access
+
+In **Documents**, add a Google Doc to your private selection. Select
+**Import for CEO** beside that file and confirm. P3 stores a text snapshot
+in the Company X library. The publisher and administrators can open,
+download, or ask the assistant about that copy using its full title.
+For example, ask “Summarize the imported Synthetic onboarding packet.”
+
+Bob can read the snapshot through P3 using his own account. The original
+Drive file and other private selections stay with their respective Google
+accounts. Support and Employee permissions for built-in documents stay
+role-scoped. The publisher can import again to refresh the copy or
+select **Withdraw import** from the library to remove it. A published copy
+stays available after disconnecting Google until the publisher withdraws it.
+
 ## Assistant privacy controls
 
 Assistant tool calling sends the user's current prompt and any authorized tool
@@ -142,3 +159,37 @@ requests can still produce a draft, checked for overlaps; the app never writes
 it until the user confirms the event card. Guest email invitations are sent
 only after that click. A read-only OAuth grant can display events but must be
 upgraded by reconnecting before an event can be created.
+
+## Dedicated-account acceptance run
+
+Use an isolated P3 database migrated to the current head and the Google Cloud
+Web application configured for the callback shown above. Leave existing
+development Google connections in place. Only the account owners should use
+their dedicated Company X Google identities to consent, revoke access, or
+remove disposable resources. Use separate browser profiles for Bob, Michael
+and John so the identity selected on Google's consent screen is explicit.
+
+1. In native P3, enable local Ollama and separately enable the two Google
+   context flags. Sign in as Bob and connect Bob's dedicated Google account
+   through **Calendar**. Repeat as Michael and John in their own profiles.
+   Verify each connection label against its dedicated account. Keep client
+   secrets and account credentials in the owner's local configuration.
+2. In each dedicated Google account, create a disposable Google Doc with a
+   distinctive synthetic title and fact. Use P3's **Documents** chooser to
+   select its matching file. Read and summarize it, and verify that the other
+   P3 accounts' private selections are separate. If testing **Import for CEO**,
+   publish a disposable snapshot from John and verify Bob can read only the
+   shared P3 copy. Withdraw the snapshot afterward.
+3. In each account, check the P3 Calendar against a synthetic event in that
+   account's primary Google Calendar. Draft a new 30-minute event with no
+   guests. Check the title, local time, duration and absence of an event before
+   confirmation. Confirm once, then verify the result independently in that
+   account's Google Calendar. Remove the disposable event in Google Calendar.
+4. For one dedicated account, revoke Company X in Google's account settings
+   and test after the access token expires. Verify that only that account gets
+   the reconnect state. Reauthorize if needed, then test **Disconnect** and
+   verify that the account's private selections clear.
+
+Google Docs remain read-only in P3. Creating the disposable Google fixture in
+Google Docs prepares a test of P3 selection and reading. Authoring from the
+P3 assistant saves an internal Company X document in PostgreSQL.

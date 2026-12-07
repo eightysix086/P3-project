@@ -78,6 +78,22 @@ Support user**, and save. Michael can then see and comment on that ticket.
 These role restrictions are enforced by the backend, not just by the page
 controls.
 
+### Submit and review a request from the assistant
+
+1. As John, ask “Create a meeting ticket about onboarding on Tuesday at 10” or
+   “Create a support ticket for the broken projector.”
+2. Edit the ticket subject and details if needed, then select **Submit ticket**.
+   The ticket appears in **Tickets** as **Pending review**.
+3. As Bob, open that ticket and select **Approve request** or **Reject request**.
+   John can see the decision. Michael can see the ticket after it is assigned
+   or designated to him.
+
+This decision is separate from the ticket's support status. To book on the
+connected Google Calendar, ask “Create a meeting on 7 December at 15–16.”
+Check the date and time in the draft and select **Confirm and add to Google
+Calendar**. After Google confirms creation, the assistant shows the event
+and links to its month in the Company X Calendar.
+
 Documents are stored in PostgreSQL and their role grants are enforced on
 listing, search, details, and downloads. The five administrator-only documents
 are unavailable to Support and Employee; three are shared by Administrator and

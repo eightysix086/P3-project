@@ -1,407 +1,778 @@
-/*
-	P3 Secure Support visual system.
-	This stylesheet controls layout, colors, focus states, forms, navigation,
-	ticket/document cards, assistant messages, and responsive behavior defined
-	in index.html. It contains no authorization or data handling; all security
-	decisions and escaping of returned content belong to app.js and the backend.
-*/
+/* Declare shared CSS values for the whole page. Rules below can look up names such as var(--teal), which keeps matching controls the same color and lets the theme change from one place. */
 :root {
+	/* Save #0c1b2b as the shared navy 950 value. */
 	--navy-950: #0c1b2b;
+	/* Save #12283d as the shared navy 900 value. */
 	--navy-900: #12283d;
+	/* Save #31516a as the shared navy 700 value. */
 	--navy-700: #31516a;
+	/* Save #162b3b as the shared ink value. */
 	--ink: #162b3b;
+	/* Save #6c7d8a as the shared muted value. */
 	--muted: #6c7d8a;
+	/* Save #91a0aa as the shared subtle value. */
 	--subtle: #91a0aa;
+	/* Save #e3e9ed as the shared line value. */
 	--line: #e3e9ed;
+	/* Save #f5f7f8 as the shared canvas value. */
 	--canvas: #f5f7f8;
+	/* Save #ffffff as the shared white value. */
 	--white: #ffffff;
+	/* Save #087f7d as the shared teal value. */
 	--teal: #087f7d;
+	/* Save #e3f3f2 as the shared teal soft value. */
 	--teal-soft: #e3f3f2;
+	/* Save #fff2df as the shared amber soft value. */
 	--amber-soft: #fff2df;
+	/* Save #b44444 as the shared red value. */
 	--red: #b44444;
+	/* Save #fae8e8 as the shared red soft value. */
 	--red-soft: #fae8e8;
+	/* Save #247750 as the shared green value. */
 	--green: #247750;
+	/* Save #e5f4ec as the shared green soft value. */
 	--green-soft: #e5f4ec;
+	/* Save 0 2px 10px rgba(19, 42, 58, .045) as the shared shadow value. */
 	--shadow: 0 2px 10px rgba(19, 42, 58, .045);
 }
 
+/* Apply border-box sizing to every element. When a rule sets a width, the padding and border count inside that width, which makes the layout easier to fit. */
 * { box-sizing: border-box; }
+/* For html, set minimum height to 100%, scroll behavior to smooth. */
 html { min-height: 100%; scroll-behavior: smooth; }
+/* For body, set space outside the edge, background, text color, font choices, text size along with the other settings shown here. */
 body { margin: 0; background: var(--canvas); color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 14px; line-height: 1.45; }
+/* For a, set text color to inherit, text decoration to none. */
 a { color: inherit; text-decoration: none; }
+/* For button, input, select, textarea, set font to inherit. */
 button, input, select, textarea { font: inherit; }
+/* For button, set text color to inherit. */
 button { color: inherit; }
+/* Keep elements with the HTML hidden attribute out of the layout. The priority flag lets this rule take precedence over a display rule that would normally show the element. */
 [hidden] { display: none !important; }
+/* Keep this text available to screen readers while making it visually unobtrusive. The clipping and size rules keep the helper label from affecting the visible layout. */
 .sr-only { clip: rect(0, 0, 0, 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
+/* Show a clear outline when the browser decides focus needs a visible marker, such as when a person tabs to a button. */
 :focus-visible { outline: 3px solid rgba(8, 127, 125, .45); outline-offset: 3px; }
 
-/* The existing sign-in experience keeps its original layout and styling. */
+/* For auth shell, set alignment across the layout, background, layout mode, alignment along the layout, minimum height along with the other settings shown here. */
 .auth-shell { align-items: center; background: radial-gradient(ellipse at 50% 0%, #e4f2f1 0, var(--canvas) 58%); display: flex; justify-content: center; min-height: 100vh; padding: 24px; }
+/* For auth card, set background, border, corner rounding, shadow, maximum width along with the other settings shown here. */
 .auth-card { background: var(--white); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); max-width: 430px; padding: 34px; width: 100%; }
+/* For auth card demo, set maximum width to 920px, space inside the edge to clamp(24px, 4vw, 46px). */
 .auth-card-demo { max-width: 920px; padding: clamp(24px, 4vw, 46px); }
+/* For auth card demo auth brand, set margin bottom to 30px. */
 .auth-card-demo .auth-brand { margin-bottom: 30px; }
+/* For auth brand, set margin bottom to 34px, space inside the edge to 0. */
 .auth-brand { margin-bottom: 34px; padding: 0; }
+/* For brand lockup, set alignment across the layout to center, layout mode to flex, spacing between items to 11px, space inside the edge to 0 12px. */
 .brand-lockup { align-items: center; display: flex; gap: 11px; padding: 0 12px; }
+/* For brand mark, set alignment across the layout, background, corner rounding, text color, layout mode along with the other settings shown here. */
 .brand-mark { align-items: center; background: #1c9b96; border-radius: 7px; color: #fff; display: flex; flex: 0 0 32px; font-size: 12px; font-weight: 750; height: 32px; justify-content: center; letter-spacing: -.04em; width: 32px; }
+/* For brand name, set text color, layout mode, text size, text thickness, space outside the edge. */
 .brand-name { color: #f8fbfc; display: block; font-size: 14px; font-weight: 700; margin: 0; }
+/* For brand subtitle, set text color, layout mode, text size, letter spacing, space outside the edge. */
 .brand-subtitle { color: #8da3b3; display: block; font-size: 11px; letter-spacing: .04em; margin: 1px 0 0; }
+/* For auth card demo brand name, set text color to the shared navy 900 value. */
 .auth-card-demo .brand-name { color: var(--navy-900); }
+/* For auth card eyebrow, set margin left to 0. */
 .auth-card .eyebrow { margin-left: 0; }
+/* For eyebrow, set text color, text size, text thickness, letter spacing, space outside the edge along with the other settings shown here. */
 .eyebrow { color: var(--teal); font-size: 11px; font-weight: 700; letter-spacing: .075em; margin: 0 0 8px; text-transform: uppercase; }
+/* For h1, h2, h3, p, set margin top to 0. */
 h1, h2, h3, p { margin-top: 0; }
+/* For auth card h1, h1, set text color, text size, letter spacing, line spacing, margin bottom. */
 .auth-card h1, h1 { color: var(--navy-900); font-size: 27px; letter-spacing: -.035em; line-height: 1.15; margin-bottom: 7px; }
+/* For auth card demo h1, set text size to clamp(26px, 3vw, 34px), letter spacing to -.04em, margin bottom to 9px. */
 .auth-card-demo h1 { font-size: clamp(26px, 3vw, 34px); letter-spacing: -.04em; margin-bottom: 9px; }
+/* For auth card intro copy, set margin bottom to 25px. */
 .auth-card .intro-copy { margin-bottom: 25px; }
+/* For auth card demo intro copy, set maximum width to 620px. */
 .auth-card-demo .intro-copy { max-width: 620px; }
+/* For intro copy, set text color to the shared muted value, margin bottom to 0. */
 .intro-copy { color: var(--muted); margin-bottom: 0; }
+/* For auth card form, set layout mode to flex, direction in which items are laid out to column, spacing between items to 9px. */
 .auth-card form { display: flex; flex-direction: column; gap: 9px; }
+/* For auth card label, set text color to the shared ink value, text size to 12px, text thickness to 650. */
 .auth-card label { color: var(--ink); font-size: 12px; font-weight: 650; }
+/* For auth card input, set background, border, corner rounding, text color, minimum height along with the other settings shown here. */
 .auth-card input { background: #fff; border: 1px solid #cfd9de; border-radius: 4px; color: var(--ink); min-height: 40px; padding: 9px 11px; width: 100%; }
+/* For auth card input when focused, set border color to #76bbb8, shadow to 0 0 0 3px rgba(8, 127, 125, .1), focus outline to 0. */
 .auth-card input:focus { border-color: #76bbb8; box-shadow: 0 0 0 3px rgba(8, 127, 125, .1); outline: 0; }
+/* For primary button, secondary button, set background, border, corner rounding, text color, pointer style along with the other settings shown here. */
 .primary-button, .secondary-button { background: var(--teal); border: 1px solid var(--teal); border-radius: 5px; color: #fff; cursor: pointer; font-size: 12px; font-weight: 700; min-height: 40px; padding: 9px 15px; }
+/* For auth card primary button, set corner rounding to 4px, minimum height to 39px, space inside the edge to 8px 14px. */
 .auth-card .primary-button { border-radius: 4px; min-height: 39px; padding: 8px 14px; }
+/* For primary button when the pointer is over it, secondary button when the pointer is over it, set background to #066d6b. */
 .primary-button:hover, .secondary-button:hover { background: #066d6b; }
+/* For form message, set text color to the shared muted value, text size to 12px, minimum height to 18px. */
 .form-message { color: var(--muted); font-size: 12px; min-height: 18px; }
+/* For form messageis error, app messageis error, view messageis error, set text color to the shared red value. */
 .form-message.is-error, .app-message.is-error, .view-message.is-error { color: var(--red); }
+/* Put the demo cards in three equal grid columns with space between them. The responsive rules later in the file adjust the layout on smaller screens. */
 .demo-account-grid { display: grid; gap: 14px; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 22px 0 14px; }
+/* For demo account card, set background, border, corner rounding, text color, pointer style along with the other settings shown here. */
 .demo-account-card { background: linear-gradient(160deg, #fff 35%, #f8fbfb); border: 1px solid #dce6e9; border-radius: 8px; color: var(--ink); cursor: pointer; display: flex; flex-direction: column; min-height: 218px; padding: 17px; text-align: left; transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease; width: 100%; }
+/* For demo account card when the pointer is over it, set border color to #9bc9c6, shadow to 0 8px 20px rgba(20, 67, 78, .08), transform to translateY(-2px). */
 .demo-account-card:hover { border-color: #9bc9c6; box-shadow: 0 8px 20px rgba(20, 67, 78, .08); transform: translateY(-2px); }
+/* For demo account card[aria-pressed="true"], set background to linear-gradient(150deg, #f2fbfa, #fff), border color to the shared teal value, shadow to 0 0 0 3px rgba(8, 127, 125, .11). */
 .demo-account-card[aria-pressed="true"] { background: linear-gradient(150deg, #f2fbfa, #fff); border-color: var(--teal); box-shadow: 0 0 0 3px rgba(8, 127, 125, .11); }
+/* For demo account top, set alignment across the layout to center, layout mode to flex, alignment along the layout to space-between, margin bottom to 17px. */
 .demo-account-top { align-items: center; display: flex; justify-content: space-between; margin-bottom: 17px; }
+/* For demo account mark, set alignment across the layout, corner rounding, layout mode, text size, text thickness along with the other settings shown here. */
 .demo-account-mark { align-items: center; border-radius: 9px; display: inline-flex; font-size: 13px; font-weight: 750; height: 37px; justify-content: center; width: 37px; }
+/* For demo mark employee, set background to the shared teal soft value, text color to the shared teal value. */
 .demo-mark-employee { background: var(--teal-soft); color: var(--teal); }
+/* For demo mark admin, set background to #e9e1f5, text color to #7051a1. */
 .demo-mark-admin { background: #e9e1f5; color: #7051a1; }
+/* For demo mark support, set background to #dfeafb, text color to #3d6ea0. */
 .demo-mark-support { background: #dfeafb; color: #3d6ea0; }
+/* For role chip, set background, corner rounding, text color, text size, text thickness along with the other settings shown here. */
 .role-chip { background: #f0f4f5; border-radius: 20px; color: #607783; font-size: 10px; font-weight: 700; padding: 5px 8px; }
+/* For demo account name, set text color to the shared navy 900 value, text size to 22px, text thickness to 750, line spacing to 1.15. */
 .demo-account-name { color: var(--navy-900); font-size: 22px; font-weight: 750; line-height: 1.15; }
+/* For demo account subtitle, set text color to the shared navy 700 value, text size to 12px, text thickness to 650, margin top to 4px. */
 .demo-account-subtitle { color: var(--navy-700); font-size: 12px; font-weight: 650; margin-top: 4px; }
+/* For demo account description, set text color to the shared muted value, text size to 11px, line spacing to 1.5, margin top to 7px. */
 .demo-account-description { color: var(--muted); font-size: 11px; line-height: 1.5; margin-top: 7px; }
+/* For demo account identity, set border top, text color, font choices, text size, margin top along with the other settings shown here. */
 .demo-account-identity { border-top: 1px solid #e9eff1; color: #718791; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; margin-top: auto; padding-top: 13px; }
+/* For demo scope note, set background, border, corner rounding, text color, text size along with the other settings shown here. */
 .demo-scope-note { background: #f5f8f8; border: 1px solid #e6edef; border-radius: 5px; color: #657985; font-size: 11px; line-height: 1.55; margin: 0 0 21px; padding: 10px 12px; }
+/* For demo scope note strong, set text color to the shared navy 700 value. */
 .demo-scope-note strong { color: var(--navy-700); }
+/* For auth card demo form, set maximum width to 560px. */
 .auth-card-demo form { max-width: 560px; }
+/* For auth card demo form label, set margin top to 3px. */
 .auth-card-demo form label { margin-top: 3px; }
+/* For auth card demo form button, set margin top to 3px. */
 .auth-card-demo form button { margin-top: 3px; }
+/* For auth card demo form form message, set margin bottom to 0. */
 .auth-card-demo form .form-message { margin-bottom: 0; }
 
-/* Signed-in shell and navigation. */
+/* For app shell, set layout mode to flex, minimum height to 100vh. */
 .app-shell { display: flex; min-height: 100vh; }
+/* Build the left workspace navigation as a vertical column. Its fixed flex size gives it a predictable width beside the main area. Sticky positioning keeps it in view as the rest of the page scrolls at larger sizes. */
 .sidebar { background: var(--navy-950); color: #b7c6d1; display: flex; flex: 0 0 244px; flex-direction: column; height: 100vh; min-height: 100vh; padding: 28px 16px 20px; position: sticky; top: 0; }
+/* For sidebar brand lockup, set corner rounding to 7px, space inside the edge to 0 10px. */
 .sidebar .brand-lockup { border-radius: 7px; padding: 0 10px; }
+/* For sidebar brand lockup when keyboard focus is visible, set outline color to #63cbc4. */
 .sidebar .brand-lockup:focus-visible { outline-color: #63cbc4; }
+/* For primary nav, set layout mode to grid, spacing between items to 5px, margin top to 58px. */
 .primary-nav { display: grid; gap: 5px; margin-top: 58px; }
+/* For nav link, set alignment across the layout, corner rounding, text color, layout mode, text size along with the other settings shown here. */
 .nav-link { align-items: center; border-radius: 6px; color: #aebdca; display: flex; font-size: 13px; gap: 12px; min-height: 44px; padding: 0 12px; transition: background .18s ease, color .18s ease; }
+/* For nav link when the pointer is over it, set background to #19334a, text color to #fff. */
 .nav-link:hover { background: #19334a; color: #fff; }
+/* For nav linkis active, set background to #19364b, shadow to inset 3px 0 #25aaa4, text color to #fff, text thickness to 650. */
 .nav-link.is-active { background: #19364b; box-shadow: inset 3px 0 #25aaa4; color: #fff; font-weight: 650; }
+/* For nav icon, set fill, flex, height, stroke, stroke linecap along with the other settings shown here. */
 .nav-icon { fill: none; flex: 0 0 19px; height: 19px; stroke: #7e9aaa; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.6; width: 19px; }
+/* For nav linkis active nav icon, set stroke to #52c2bc. */
 .nav-link.is-active .nav-icon { stroke: #52c2bc; }
+/* For sidebar footer, set alignment across the layout, background, border, corner rounding, layout mode along with the other settings shown here. */
 .sidebar-footer { align-items: center; background: rgba(255,255,255,.055); border: 1px solid rgba(255,255,255,.08); border-radius: 6px; display: flex; gap: 10px; margin-top: auto; padding: 12px 11px; }
+/* For connection indicator, connection note dot, set background, corner rounding, flex, height, width. */
 .connection-indicator, .connection-note-dot { background: #d3a553; border-radius: 50%; flex: 0 0 7px; height: 7px; width: 7px; }
+/* For sidebar footer strong, sidebar footer span:not(connection indicator), set layout mode to block, text size to 11px. */
 .sidebar-footer strong, .sidebar-footer span:not(.connection-indicator) { display: block; font-size: 11px; }
+/* For sidebar footer strong, set text color to #d9e4eb, text thickness to 600. */
 .sidebar-footer strong { color: #d9e4eb; font-weight: 600; }
+/* For sidebar footer div span, set text color to #8197a7, margin top to 2px. */
 .sidebar-footer div span { color: #8197a7; margin-top: 2px; }
+/* For app main, set layout mode to flex, flex to 1, direction in which items are laid out to column, minimum width to 0. */
 .app-main { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+/* For topbar, set alignment across the layout, background, border bottom, layout mode, height along with the other settings shown here. */
 .topbar { align-items: center; background: #fff; border-bottom: 1px solid var(--line); display: flex; height: 72px; justify-content: flex-end; padding: 0 clamp(20px, 4vw, 54px); }
+/* For user menu, set alignment across the layout to center, layout mode to flex, flex to 0 0 auto, spacing between items to 10px. */
 .user-menu { align-items: center; display: flex; flex: 0 0 auto; gap: 10px; }
+/* For user details, set layout mode to flex, direction in which items are laid out to column, line spacing to 1.25. */
 .user-details { display: flex; flex-direction: column; line-height: 1.25; }
+/* For user details strong, set text color to the shared ink value, text size to 12px, text thickness to 650, rules for spacing and wrapping to nowrap. */
 .user-details strong { color: var(--ink); font-size: 12px; font-weight: 650; white-space: nowrap; }
+/* For user details small, set text color to the shared muted value, text size to 10px, margin top to 2px, rules for spacing and wrapping to nowrap. */
 .user-details small { color: var(--muted); font-size: 10px; margin-top: 2px; white-space: nowrap; }
+/* For avatar, set alignment across the layout, corner rounding, layout mode, flex, text size along with the other settings shown here. */
 .avatar { align-items: center; border-radius: 50%; display: inline-flex; flex: 0 0 32px; font-size: 10px; font-weight: 750; height: 32px; justify-content: center; }
+/* For avatar teal, set background to #d5efec, text color to #087f7d. */
 .avatar-teal { background: #d5efec; color: #087f7d; }
+/* For logout button, set background, border, text color, pointer style, flex along with the other settings shown here. */
 .logout-button { background: transparent; border: 0; color: var(--teal); cursor: pointer; flex: 0 0 auto; font-size: 11px; font-weight: 700; margin-left: 12px; padding: 8px 0 8px 10px; white-space: nowrap; }
+/* For logout button when the pointer is over it, set text decoration to underline. */
 .logout-button:hover { text-decoration: underline; }
+/* For mobile brand, set alignment across the layout, text color, layout mode, text size, text thickness along with the other settings shown here. */
 .mobile-brand { align-items: center; color: var(--navy-900); display: none; font-size: 12px; font-weight: 700; gap: 8px; margin-right: auto; }
+/* For mobile brand brand mark, set flex basis to 28px, height to 28px, width to 28px. */
 .mobile-brand .brand-mark { flex-basis: 28px; height: 28px; width: 28px; }
+/* For content wrap, set flex, space outside the edge, maximum width, space inside the edge, width. */
 .content-wrap { flex: 1; margin: 0 auto; max-width: 1500px; padding: 34px clamp(20px, 4vw, 54px) 44px; width: 100%; }
+/* For app message, set text color to the shared muted value, text size to 12px, minimum height to 0, space outside the edge to 0. */
 .app-message { color: var(--muted); font-size: 12px; min-height: 0; margin: 0; }
+/* For app message:not(:empty), set space outside the edge to 0 0 14px. */
 .app-message:not(:empty) { margin: 0 0 14px; }
+/* For page, set minimum width to 0. */
 .page { min-width: 0; }
+/* For page heading, set space outside the edge to 0 0 25px. */
 .page-heading { margin: 0 0 25px; }
+/* For page heading h1, set space outside the edge to 15px 0 7px. */
 .page-heading h1 { margin: 15px 0 7px; }
+/* For page description, set text color to the shared muted value, text size to 13px, space outside the edge to 0. */
 .page-description { color: var(--muted); font-size: 13px; margin: 0; }
+/* For back link, set text color, layout mode, text size, text thickness, spacing between items along with the other settings shown here. */
 .back-link { color: var(--teal); display: inline-flex; font-size: 12px; font-weight: 650; gap: 7px; margin-bottom: 27px; }
+/* For back link when the pointer is over it, set text decoration to underline. */
 .back-link:hover { text-decoration: underline; }
+/* For back link span, set text size to 17px, line spacing to 14px. */
 .back-link span { font-size: 17px; line-height: 14px; }
 
-/* Assistant landing view. */
+/* For assistant page, set alignment across the layout to center, layout mode to flex, alignment along the layout to center, minimum height to min(690px, calc(100vh - 150px)). */
 .assistant-page { align-items: center; display: flex; justify-content: center; min-height: min(690px, calc(100vh - 150px)); }
+/* For assistant content, set space outside the edge, maximum width, space inside the edge, text alignment, width. */
 .assistant-content { margin: 0 auto; max-width: 720px; padding: 30px 0 50px; text-align: center; width: 100%; }
+/* For assistant nav group, set minimum width to 0. */
 .assistant-nav-group { min-width: 0; }
+/* For sidebar chats, set space outside the edge to 15px 4px 12px 47px, minimum width to 0. */
 .sidebar-chats { margin: 15px 4px 12px 47px; min-width: 0; }
+/* For sidebar chats heading, set alignment across the layout, layout mode, alignment along the layout, space outside the edge, space inside the edge. */
 .sidebar-chats-heading { align-items: center; display: flex; justify-content: space-between; margin: 0 0 6px; padding: 0 4px; }
+/* For sidebar chats heading h2, set text color, text size, text thickness, letter spacing, space outside the edge along with the other settings shown here. */
 .sidebar-chats-heading h2 { color: #91a6b5; font-size: 10px; font-weight: 700; letter-spacing: .08em; margin: 0; text-transform: uppercase; }
+/* For new chat button, set alignment across the layout, background, border, corner rounding, text color along with the other settings shown here. */
 .new-chat-button { align-items: center; background: transparent; border: 0; border-radius: 5px; color: #a8becb; cursor: pointer; display: inline-flex; font-size: 21px; height: 26px; justify-content: center; line-height: 1; width: 26px; }
+/* For new chat button when the pointer is over it, set background to rgba(255,255,255,.1), text color to #fff. */
 .new-chat-button:hover { background: rgba(255,255,255,.1); color: #fff; }
+/* For assistant chat list, set layout mode, direction in which items are laid out, spacing between items, max height, overflow x along with the other settings shown here. */
 .assistant-chat-list { display: flex; flex-direction: column; gap: 2px; max-height: min(42vh, 360px); overflow-x: hidden; overflow-y: auto; }
+/* For assistant chat row, set alignment across the layout, corner rounding, layout mode, spacing between items, minimum width along with the other settings shown here. */
 .assistant-chat-row { align-items: center; border-radius: 6px; display: flex; gap: 2px; min-width: 0; position: relative; }
+/* For assistant chat row when the pointer is over it, assistant chat row when focused-within, set background to rgba(255,255,255,.075). */
 .assistant-chat-row:hover, .assistant-chat-row:focus-within { background: rgba(255,255,255,.075); }
+/* For assistant chat open, set background, border, corner rounding, text color, pointer style along with the other settings shown here. */
 .assistant-chat-open { background: transparent; border: 0; border-radius: 6px; color: #bdcbd4; cursor: pointer; flex: 1; font-size: 11px; min-width: 0; overflow: hidden; padding: 8px 7px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+/* For assistant chat open when the pointer is over it, assistant chat open[aria-current="true"], set text color to #fff. */
 .assistant-chat-open:hover, .assistant-chat-open[aria-current="true"] { color: #fff; }
+/* For assistant chat open when keyboard focus is visible, assistant chat more when keyboard focus is visible, assistant chat menu button when keyboard focus is visible, set focus outline to 2px solid #63cbc4, space around the focus outline to -2px. */
 .assistant-chat-open:focus-visible, .assistant-chat-more:focus-visible, .assistant-chat-menu button:focus-visible { outline: 2px solid #63cbc4; outline-offset: -2px; }
+/* For assistant chat actions, set flex to 0 0 auto, positioning method to relative. */
 .assistant-chat-actions { flex: 0 0 auto; position: relative; }
+/* For assistant chat more, set alignment across the layout, background, border, corner rounding, text color along with the other settings shown here. */
 .assistant-chat-more { align-items: center; background: transparent; border: 0; border-radius: 5px; color: #c3d1d8; cursor: pointer; display: inline-flex; font-size: 19px; height: 28px; justify-content: center; line-height: 1; opacity: 0; width: 29px; }
+/* For assistant chat row when the pointer is over it assistant chat more, assistant chat row when focused-within assistant chat more, assistant chat more[aria-expanded="true"], set visibility to 1. */
 .assistant-chat-row:hover .assistant-chat-more, .assistant-chat-row:focus-within .assistant-chat-more, .assistant-chat-more[aria-expanded="true"] { opacity: 1; }
+/* For assistant chat more when the pointer is over it, set background to rgba(255,255,255,.15), text color to #fff. */
 .assistant-chat-more:hover { background: rgba(255,255,255,.15); color: #fff; }
+/* For assistant chat menu, set background, border, corner rounding, shadow, minimum width along with the other settings shown here. */
 .assistant-chat-menu { background: #fff; border: 1px solid var(--line); border-radius: 7px; box-shadow: 0 8px 24px rgba(8,28,44,.2); min-width: 130px; padding: 4px; position: absolute; right: 0; top: 30px; z-index: 20; }
+/* For assistant chat menu[hidden], set layout mode to none. */
 .assistant-chat-menu[hidden] { display: none; }
+/* For assistant chat menu button, set background, border, corner rounding, text color, pointer style along with the other settings shown here. */
 .assistant-chat-menu button { background: transparent; border: 0; border-radius: 5px; color: #a33d39; cursor: pointer; font-size: 11px; padding: 8px 9px; text-align: left; width: 100%; }
+/* For assistant chat menu button when the pointer is over it, set background to #fff0ef. */
 .assistant-chat-menu button:hover { background: #fff0ef; }
+/* For assistant chat empty, set text color to #91a6b5, text size to 10px, line spacing to 1.45, space outside the edge to 9px 4px. */
 .assistant-chat-empty { color: #91a6b5; font-size: 10px; line-height: 1.45; margin: 9px 4px; }
+/* For assistant emblem, set height to 148px, space outside the edge to 0 auto 26px, positioning method to relative, width to 148px. */
 .assistant-emblem { height: 148px; margin: 0 auto 26px; position: relative; width: 148px; }
+/* For emblem orbit, set border to 1px solid rgba(8, 127, 125, .17), corner rounding to 50%, inset to 8px, positioning method to absolute. */
 .emblem-orbit { border: 1px solid rgba(8, 127, 125, .17); border-radius: 50%; inset: 8px; position: absolute; }
+/* For orbit one, set animation to orbit-turn 28s linear infinite, border left color to rgba(8, 127, 125, .65), border right color to rgba(8, 127, 125, .05). */
 .orbit-one { animation: orbit-turn 28s linear infinite; border-left-color: rgba(8, 127, 125, .65); border-right-color: rgba(8, 127, 125, .05); }
+/* For orbit two, set animation to orbit-turn 34s linear infinite reverse, border bottom color to rgba(49, 81, 106, .42), inset to 20px. */
 .orbit-two { animation: orbit-turn 34s linear infinite reverse; border-bottom-color: rgba(49, 81, 106, .42); inset: 20px; }
+/* For orbit one::after, orbit two::after, set background, border, corner rounding, content, height along with the other settings shown here. */
 .orbit-one::after, .orbit-two::after { background: #36aaa4; border: 3px solid var(--canvas); border-radius: 50%; content: ""; height: 9px; position: absolute; right: 19px; top: 15px; width: 9px; }
+/* For orbit two::after, set background, height, right, top, width. */
 .orbit-two::after { background: #9bc9c6; height: 6px; right: 7px; top: 47px; width: 6px; }
+/* For emblem core, set alignment across the layout, animation, background, border, corner rounding along with the other settings shown here. */
 .emblem-core { align-items: center; animation: emblem-breathe 5s ease-in-out infinite; background: radial-gradient(circle at 35% 28%, #fff 0, #edf8f7 40%, #d3eeeb 100%); border: 1px solid #cde7e5; border-radius: 36px; box-shadow: 0 12px 32px rgba(24, 86, 94, .12), inset 0 1px 0 #fff; color: var(--teal); display: flex; font-size: 25px; font-weight: 750; height: 82px; justify-content: center; left: 33px; letter-spacing: -.08em; position: absolute; top: 33px; width: 82px; }
+/* For assistant content eyebrow, set margin bottom to 10px. */
 .assistant-content .eyebrow { margin-bottom: 10px; }
+/* For assistant content h1, set text size to clamp(30px, 4vw, 38px), letter spacing to -.045em, space outside the edge to 0 0 10px. */
 .assistant-content h1 { font-size: clamp(30px, 4vw, 38px); letter-spacing: -.045em; margin: 0 0 10px; }
+/* For assistant intro, set text color to the shared muted value, text size to 14px, margin bottom to 26px. */
 .assistant-intro { color: var(--muted); font-size: 14px; margin-bottom: 26px; }
+/* Stack messages and keep the transcript within a maximum height so it can scroll while leaving room for the input box. */
 .assistant-transcript { display: flex; flex-direction: column; gap: 12px; margin: 0 auto 18px; max-height: min(48vh, 440px); max-width: 720px; overflow-y: auto; padding: 2px 6px 6px; text-align: left; width: 100%; }
+/* For assistant exchange, set layout mode to flex, direction in which items are laid out to column, spacing between items to 12px. */
 .assistant-exchange { display: flex; flex-direction: column; gap: 12px; }
+/* Put the person’s message on the right. Preserve the line breaks they typed while allowing a long word to wrap rather than push the conversation outside its container. */
 .assistant-turn { align-self: flex-end; background: #eaf5f4; border-radius: 13px 13px 3px 13px; color: var(--ink); max-width: 88%; padding: 11px 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Put the server’s reply on the left in a bordered message box. Preserve any line breaks in the reply and wrap long text inside the box. */
 .assistant-reply { align-self: flex-start; background: #fff; border: 1px solid var(--line); border-radius: 13px 13px 13px 3px; box-shadow: var(--shadow); color: var(--ink); max-width: 96%; padding: 14px 16px; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* For assistant reply p, set space outside the edge to 0. */
 .assistant-reply p { margin: 0; }
+/* For assistant sources, set border top, text color, text size, space outside the edge, space inside the edge. */
 .assistant-sources { border-top: 1px solid #edf1f3; color: var(--muted); font-size: 11px; margin: 12px 0 0; padding: 10px 0 0 18px; }
+/* For assistant sources li + li, set margin top to 5px. */
 .assistant-sources li + li { margin-top: 5px; }
+/* Arrange the event preview and its confirmation controls in a grid. The separate background and padding make the suggested event easy to identify within the reply. */
 .assistant-calendar-draft { background: #f5faf9; border: 1px solid #d9ebe9; border-radius: 9px; display: grid; gap: 7px; margin-top: 12px; padding: 13px; }
+/* For assistant calendar draft strong, set text color to the shared navy 900 value, text size to 12px. */
 .assistant-calendar-draft strong { color: var(--navy-900); font-size: 12px; }
+/* For assistant calendar draft p, set text color to the shared muted value, text size to 11px, line spacing to 1.5, space outside the edge to 0. */
 .assistant-calendar-draft p { color: var(--muted); font-size: 11px; line-height: 1.5; margin: 0; }
+/* For assistant calendar draft secondary button, set justify self to start, margin top to 3px. */
 .assistant-calendar-draft .secondary-button { justify-self: start; margin-top: 3px; }
+/* For assistant loading, set text color to the shared muted value, font style to italic. */
 .assistant-loading { color: var(--muted); font-style: italic; }
+/* For prompt composer, set alignment across the layout, background, border, corner rounding, shadow along with the other settings shown here. */
 .prompt-composer { align-items: flex-end; background: #fff; border: 1px solid #d7e1e5; border-radius: 15px; box-shadow: 0 10px 32px rgba(22, 58, 75, .07); display: flex; gap: 12px; margin: 0 auto; max-width: 720px; min-height: 68px; padding: 11px 12px 11px 19px; text-align: left; transition: border-color .18s ease, box-shadow .18s ease; }
+/* For prompt composer when focused-within, set border color to #94c9c6, shadow to 0 0 0 3px rgba(8, 127, 125, .08), 0 10px 32px rgba(22, 58, 75, .07). */
 .prompt-composer:focus-within { border-color: #94c9c6; box-shadow: 0 0 0 3px rgba(8, 127, 125, .08), 0 10px 32px rgba(22, 58, 75, .07); }
+/* For prompt composer textarea, set background, border, text color, flex, line spacing along with the other settings shown here. */
 .prompt-composer textarea { background: transparent; border: 0; color: var(--ink); flex: 1; line-height: 1.55; max-height: 130px; min-height: 42px; outline: 0; padding: 10px 0; resize: vertical; width: 100%; }
+/* For prompt composer textarea::placeholder, set text color to #94a2ab. */
 .prompt-composer textarea::placeholder { color: #94a2ab; }
+/* For send button, set alignment across the layout, background, border, corner rounding, text color along with the other settings shown here. */
 .send-button { align-items: center; background: #e6efef; border: 0; border-radius: 10px; color: #718891; cursor: not-allowed; display: inline-flex; flex: 0 0 42px; height: 42px; justify-content: center; opacity: .72; transition: background-color .16s ease, box-shadow .16s ease, color .16s ease, opacity .16s ease, transform .16s ease; }
+/* For send button:not( when disabled), set background to the shared teal value, text color to #fff, pointer style to pointer, visibility to 1. */
 .send-button:not(:disabled) { background: var(--teal); color: #fff; cursor: pointer; opacity: 1; }
+/* For send button:not( when disabled) when the pointer is over it, set background to #066d6b, shadow to 0 4px 12px rgba(8, 127, 125, .24), transform to translateY(-1px). */
 .send-button:not(:disabled):hover { background: #066d6b; box-shadow: 0 4px 12px rgba(8, 127, 125, .24); transform: translateY(-1px); }
+/* For send button:not( when disabled):active, set transform to translateY(0). */
 .send-button:not(:disabled):active { transform: translateY(0); }
+/* For send button when keyboard focus is visible, set focus outline to 3px solid rgba(8, 127, 125, .3), space around the focus outline to 3px. */
 .send-button:focus-visible { outline: 3px solid rgba(8, 127, 125, .3); outline-offset: 3px; }
+/* For send button svg, set fill, height, stroke, stroke linecap, stroke linejoin along with the other settings shown here. */
 .send-button svg { fill: none; height: 20px; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; width: 20px; }
+/* For send button when disabled, set pointer style to not-allowed, visibility to .58. */
 .send-button:disabled { cursor: not-allowed; opacity: .58; }
+/* For connection note, set alignment across the layout, text color, layout mode, text size, spacing between items along with the other settings shown here. */
 .connection-note { align-items: center; color: #788a94; display: flex; font-size: 11px; gap: 8px; justify-content: center; margin: 13px 0 0; }
+/* For connection note dot, set height to 6px, width to 6px. */
 .connection-note-dot { height: 6px; width: 6px; }
 
-/* Tickets, calendar, and documents. */
+/* For ticket layout, set alignment across the layout to start, layout mode to grid, spacing between items to 18px, column sizes to minmax(270px, .85fr) minmax(0, 1.45fr). */
 .ticket-layout { align-items: start; display: grid; gap: 18px; grid-template-columns: minmax(270px, .85fr) minmax(0, 1.45fr); }
+/* For ticket guidance, set margin bottom to 16px, space inside the edge to 16px 19px. */
 .ticket-guidance { margin-bottom: 16px; padding: 16px 19px; }
+/* For ticket guidance directly inside strong, set text color to the shared navy 900 value, text size to 13px. */
 .ticket-guidance > strong { color: var(--navy-900); font-size: 13px; }
+/* For ticket guidance p, set text color to the shared muted value, text size to 11px, line spacing to 1.55, space outside the edge to 6px 0 0. */
 .ticket-guidance p { color: var(--muted); font-size: 11px; line-height: 1.55; margin: 6px 0 0; }
+/* For ticket guidance ticket status note, set text color to #806334. */
 .ticket-guidance .ticket-status-note { color: #806334; }
+/* For ticket create panel, set margin bottom to 16px, handling of extra content to hidden. */
 .ticket-create-panel { margin-bottom: 16px; overflow: hidden; }
+/* For ticket create form, set layout mode to grid, spacing between items to 8px, space inside the edge to 16px 21px 20px. */
 .ticket-create-form { display: grid; gap: 8px; padding: 16px 21px 20px; }
+/* For ticket create form label, set text color to the shared ink value, text size to 11px, text thickness to 650. */
 .ticket-create-form label { color: var(--ink); font-size: 11px; font-weight: 650; }
+/* For ticket create form input, ticket create form textarea, set background, border, corner rounding, text color, font along with the other settings shown here. */
 .ticket-create-form input, .ticket-create-form textarea { background: #fff; border: 1px solid #cfd9de; border-radius: 5px; color: var(--ink); font: inherit; font-size: 12px; line-height: 1.5; padding: 9px 11px; width: 100%; }
+/* For ticket create form textarea, set minimum height to 92px, resize to vertical. */
 .ticket-create-form textarea { min-height: 92px; resize: vertical; }
+/* For ticket create form input when focused, ticket create form textarea when focused, set border color to #76bbb8, shadow to 0 0 0 3px rgba(8,127,125,.1), focus outline to 0. */
 .ticket-create-form input:focus, .ticket-create-form textarea:focus { border-color: #76bbb8; box-shadow: 0 0 0 3px rgba(8,127,125,.1); outline: 0; }
+/* For ticket create form primary button, set justify self to start, margin top to 4px. */
 .ticket-create-form .primary-button { justify-self: start; margin-top: 4px; }
+/* For ticket form hint, set text color to the shared muted value, text size to 10px, line spacing to 1.5, space outside the edge to 0 0 3px. */
 .ticket-form-hint { color: var(--muted); font-size: 10px; line-height: 1.5; margin: 0 0 3px; }
+/* For ticket assignment form, set border block, layout mode, spacing between items, space outside the edge, space inside the edge. */
 .ticket-assignment-form { border-block: 1px solid var(--line); display: grid; gap: 8px; margin: 0 21px 16px; padding: 14px 0; }
+/* For ticket assignment form label, set text color to the shared ink value, text size to 11px, text thickness to 650. */
 .ticket-assignment-form label { color: var(--ink); font-size: 11px; font-weight: 650; }
+/* For ticket assignment controls, set layout mode to flex, flex wrap to wrap, spacing between items to 8px. */
 .ticket-assignment-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+/* For ticket assignment controls select, set background, border, corner rounding, text color, font along with the other settings shown here. */
 .ticket-assignment-controls select { background: #fff; border: 1px solid #cfd9de; border-radius: 5px; color: var(--ink); font: inherit; font-size: 12px; min-width: 220px; padding: 9px 11px; }
+/* For ticket assignment controls select when focused, set border color to #76bbb8, shadow to 0 0 0 3px rgba(8,127,125,.1), focus outline to 0. */
 .ticket-assignment-controls select:focus { border-color: #76bbb8; box-shadow: 0 0 0 3px rgba(8,127,125,.1); outline: 0; }
+/* For surface, set background, border, corner rounding, shadow, minimum width. */
 .surface { background: #fff; border: 1px solid var(--line); border-radius: 9px; box-shadow: var(--shadow); min-width: 0; }
+/* For surface heading, set alignment across the layout, border bottom, layout mode, alignment along the layout, space inside the edge. */
 .surface-heading { align-items: center; border-bottom: 1px solid #edf1f3; display: flex; justify-content: space-between; padding: 19px 21px 15px; }
+/* For surface heading eyebrow, set text size to 9px, margin bottom to 4px. */
 .surface-heading .eyebrow { font-size: 9px; margin-bottom: 4px; }
+/* For surface heading h2, set text color, text size, letter spacing, space outside the edge, overflow wrap. */
 .surface-heading h2 { color: var(--navy-900); font-size: 16px; letter-spacing: -.015em; margin: 0; overflow-wrap: anywhere; }
+/* For quiet label, set text color to the shared subtle value, text size to 10px. */
 .quiet-label { color: var(--subtle); font-size: 10px; }
+/* For ticket list, set list style to none, space outside the edge to 0, space inside the edge to 7px. */
 .ticket-list { list-style: none; margin: 0; padding: 7px; }
+/* For ticket list li + li, set border top to 1px solid #edf1f3. */
 .ticket-list li + li { border-top: 1px solid #edf1f3; }
+/* For ticket row, set alignment across the layout, background, border, corner rounding, pointer style along with the other settings shown here. */
 .ticket-row { align-items: center; background: transparent; border: 0; border-radius: 6px; cursor: pointer; display: flex; gap: 12px; justify-content: space-between; min-height: 76px; padding: 12px; text-align: left; width: 100%; }
+/* For ticket row when the pointer is over it, set background to #f7fafb. */
 .ticket-row:hover { background: #f7fafb; }
+/* For ticket row[aria-pressed="true"], set background to #eef8f7. */
 .ticket-row[aria-pressed="true"] { background: #eef8f7; }
+/* For ticket row copy, set layout mode, flex, direction in which items are laid out, spacing between items, minimum width. */
 .ticket-row-copy { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0; }
+/* For ticket number, set text color to the shared teal value, text size to 10px, text thickness to 750. */
 .ticket-number { color: var(--teal); font-size: 10px; font-weight: 750; }
+/* For ticket row copy strong, set text color, text size, text thickness, handling of extra content, text overflow along with the other settings shown here. */
 .ticket-row-copy strong { color: var(--ink); font-size: 12px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* For ticket owner, set text color to the shared muted value, text size to 10px. */
 .ticket-owner { color: var(--muted); font-size: 10px; }
+/* For status pill, set corner rounding, flex, text size, text thickness, space inside the edge along with the other settings shown here. */
 .status-pill { border-radius: 20px; flex: 0 0 auto; font-size: 10px; font-weight: 700; padding: 5px 8px; text-transform: capitalize; }
+/* For status open, set background to the shared teal soft value, text color to the shared teal value. */
 .status-open { background: var(--teal-soft); color: var(--teal); }
+/* For status progress, set background to #e4effa, text color to #39719b. */
 .status-progress { background: #e4effa; color: #39719b; }
+/* For status waiting, set background to the shared amber soft value, text color to #9b5c13. */
 .status-waiting { background: var(--amber-soft); color: #9b5c13; }
+/* For status resolved, set background to the shared green soft value, text color to the shared green value. */
 .status-resolved { background: var(--green-soft); color: var(--green); }
+/* For empty state, set alignment across the layout, border top, text color, layout mode, direction in which items are laid out along with the other settings shown here. */
 .empty-state { align-items: center; border-top: 1px solid #edf1f3; color: var(--muted); display: flex; flex-direction: column; padding: 35px 18px 37px; text-align: center; }
+/* For empty icon, document icon, set alignment across the layout, background, corner rounding, text color, layout mode along with the other settings shown here. */
 .empty-icon, .document-icon { align-items: center; background: #edf4f5; border-radius: 14px; color: #6c8997; display: flex; font-size: 21px; height: 48px; justify-content: center; margin-bottom: 13px; width: 48px; }
+/* For empty state strong, set text color to the shared navy 900 value, text size to 13px. */
 .empty-state strong { color: var(--navy-900); font-size: 13px; }
+/* For empty state p, set text size to 11px, space outside the edge to 5px 0 0. */
 .empty-state p { font-size: 11px; margin: 5px 0 0; }
+/* For view message, set text color to the shared muted value, text size to 12px, space outside the edge to -8px 0 14px, minimum height to 0. */
 .view-message { color: var(--muted); font-size: 12px; margin: -8px 0 14px; min-height: 0; }
+/* For view message:not(:empty), set minimum height to 18px. */
 .view-message:not(:empty) { min-height: 18px; }
+/* For ticket detail, set handling of extra content to hidden. */
 .ticket-detail { overflow: hidden; }
+/* For detail heading, set alignment across the layout to flex-start. */
 .detail-heading { align-items: flex-start; }
+/* For ticket meta, set border bottom, text color, text size, line spacing, space outside the edge along with the other settings shown here. */
 .ticket-meta { border-bottom: 1px solid #edf1f3; color: var(--muted); font-size: 10px; line-height: 1.6; margin: 0; padding: 12px 21px; }
+/* For ticket description, set space inside the edge to 17px 21px 5px. */
 .ticket-description { padding: 17px 21px 5px; }
+/* For ticket description h3, comments section h3, set text color to the shared navy 900 value, text size to 12px, space outside the edge to 0 0 8px. */
 .ticket-description h3, .comments-section h3 { color: var(--navy-900); font-size: 12px; margin: 0 0 8px; }
+/* For ticket description p, comment body, set text color, text size, line spacing, space outside the edge, overflow wrap along with the other settings shown here. */
 .ticket-description p, .comment-body { color: #536774; font-size: 12px; line-height: 1.65; margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+/* For comments section, set space inside the edge to 17px 21px. */
 .comments-section { padding: 17px 21px; }
+/* For comment list, set list style to none, space outside the edge to 0, space inside the edge to 0. */
 .comment-list { list-style: none; margin: 0; padding: 0; }
+/* For comment list li, set border top to 1px solid #edf1f3, space inside the edge to 11px 0. */
 .comment-list li { border-top: 1px solid #edf1f3; padding: 11px 0; }
+/* For comment heading, set alignment across the layout, layout mode, flex wrap, spacing between items, alignment along the layout. */
 .comment-heading { align-items: baseline; display: flex; flex-wrap: wrap; gap: 5px 12px; justify-content: space-between; }
+/* For comment heading strong, set text color to the shared ink value, text size to 11px. */
 .comment-heading strong { color: var(--ink); font-size: 11px; }
+/* For comment heading time, set text color to the shared subtle value, text size to 10px. */
 .comment-heading time { color: var(--subtle); font-size: 10px; }
+/* For comment body, set margin top to 5px. */
 .comment-body { margin-top: 5px; }
+/* For comment empty, set text color to the shared muted value, text size to 11px. */
 .comment-empty { color: var(--muted); font-size: 11px; }
+/* For comment form, set border top, layout mode, direction in which items are laid out, spacing between items, space outside the edge along with the other settings shown here. */
 .comment-form { border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; margin: 0 21px 20px; padding-top: 15px; }
+/* For comment form label, set text color to the shared ink value, text size to 11px, text thickness to 650. */
 .comment-form label { color: var(--ink); font-size: 11px; font-weight: 650; }
+/* For comment form textarea, set background, border, corner rounding, text color, line spacing along with the other settings shown here. */
 .comment-form textarea { background: #fff; border: 1px solid #cfd9de; border-radius: 5px; color: var(--ink); line-height: 1.5; min-height: 74px; padding: 9px 11px; resize: vertical; width: 100%; }
+/* For comment form textarea when focused, set border color to #76bbb8, shadow to 0 0 0 3px rgba(8, 127, 125, .1), focus outline to 0. */
 .comment-form textarea:focus { border-color: #76bbb8; box-shadow: 0 0 0 3px rgba(8, 127, 125, .1); outline: 0; }
+/* For comment form secondary button, set align self to flex-start. */
 .comment-form .secondary-button { align-self: flex-start; }
 
+/* For calendar surface, set handling of extra content to hidden. */
 .calendar-surface { overflow: hidden; }
+/* For calendar toolbar, set alignment across the layout, border bottom, layout mode, alignment along the layout, space inside the edge. */
 .calendar-toolbar { align-items: center; border-bottom: 1px solid #edf1f3; display: flex; justify-content: space-between; padding: 17px 21px; }
+/* For calendar toolbar h2, set text color to the shared navy 900 value, text size to 17px, letter spacing to -.02em, space outside the edge to 0. */
 .calendar-toolbar h2 { color: var(--navy-900); font-size: 17px; letter-spacing: -.02em; margin: 0; }
+/* For calendar controls, set layout mode to flex, spacing between items to 7px. */
 .calendar-controls { display: flex; gap: 7px; }
+/* For calendar button, set alignment across the layout, background, border, corner rounding, text color along with the other settings shown here. */
 .calendar-button { align-items: center; background: #fff; border: 1px solid #dce5e8; border-radius: 6px; color: var(--navy-700); cursor: pointer; display: inline-flex; font-size: 21px; height: 34px; justify-content: center; line-height: 1; width: 36px; }
+/* For calendar button when the pointer is over it, set background to #f4f8f8, border color to #b8d8d6, text color to the shared teal value. */
 .calendar-button:hover { background: #f4f8f8; border-color: #b8d8d6; color: var(--teal); }
+/* For calendar table wrap, set overflow x to auto, space inside the edge to 0 15px. */
 .calendar-table-wrap { overflow-x: auto; padding: 0 15px; }
+/* For calendar table, set border collapse to collapse, minimum width to 490px, table layout to fixed, width to 100%. */
 .calendar-table { border-collapse: collapse; min-width: 490px; table-layout: fixed; width: 100%; }
+/* For calendar table th, set text color, text size, text thickness, letter spacing, space inside the edge along with the other settings shown here. */
 .calendar-table th { color: #84939b; font-size: 10px; font-weight: 700; letter-spacing: .06em; padding: 13px 5px 10px; text-align: center; text-transform: uppercase; }
+/* For calendar table td, set border, text color, height, space inside the edge, text alignment along with the other settings shown here. */
 .calendar-table td { border: 1px solid #edf1f3; color: var(--ink); height: 72px; padding: 8px; text-align: right; vertical-align: top; }
+/* For calendar table td time, set alignment across the layout, corner rounding, layout mode, text size, height along with the other settings shown here. */
 .calendar-table td time { align-items: center; border-radius: 50%; display: inline-flex; font-size: 11px; height: 27px; justify-content: center; width: 27px; }
+/* For calendar table tdoutside month, set background to #fafbfb, text color to #a8b3b9. */
 .calendar-table td.outside-month { background: #fafbfb; color: #a8b3b9; }
+/* For calendar table tdis today time, set background to the shared teal value, text color to #fff, text thickness to 700. */
 .calendar-table td.is-today time { background: var(--teal); color: #fff; font-weight: 700; }
+/* For calendar cell events, set list style to none, space outside the edge to 4px 0 0, space inside the edge to 0, text alignment to left. */
 .calendar-cell-events { list-style: none; margin: 4px 0 0; padding: 0; text-align: left; }
+/* For calendar cell events li, set background, corner rounding, text color, text size, margin top along with the other settings shown here. */
 .calendar-cell-events li { background: #e8f4f3; border-radius: 3px; color: #176d6c; font-size: 9px; margin-top: 3px; overflow: hidden; padding: 2px 4px; text-overflow: ellipsis; white-space: nowrap; }
+/* For calendar cell events calendar more, set background to transparent, text color to the shared muted value. */
 .calendar-cell-events .calendar-more { background: transparent; color: var(--muted); }
+/* For calendar empty, set alignment across the layout, background, border top, text color, layout mode along with the other settings shown here. */
 .calendar-empty { align-items: center; background: #fbfcfc; border-top: 1px solid #edf1f3; color: var(--muted); display: flex; font-size: 11px; gap: 9px; justify-content: center; margin: 0; padding: 17px; }
+/* For calendar empty mark, set text color to #8ca2a9, text size to 16px. */
 .calendar-empty-mark { color: #8ca2a9; font-size: 16px; }
+/* For calendar event list, document list, set list style to none, space outside the edge to 0, space inside the edge to 0 21px. */
 .calendar-event-list, .document-list { list-style: none; margin: 0; padding: 0 21px; }
+/* For calendar event list li, set alignment across the layout, border top, layout mode, flex wrap, spacing between items along with the other settings shown here. */
 .calendar-event-list li { align-items: baseline; border-top: 1px solid #edf1f3; display: flex; flex-wrap: wrap; gap: 8px 15px; padding: 12px 0; }
+/* For calendar event list time, set text color to the shared muted value, flex to 0 0 170px, text size to 11px. */
 .calendar-event-list time { color: var(--muted); flex: 0 0 170px; font-size: 11px; }
+/* For calendar event list strong, set text color to the shared ink value, text size to 12px, text thickness to 600. */
 .calendar-event-list strong { color: var(--ink); font-size: 12px; font-weight: 600; }
+/* For integration card, set alignment across the layout, layout mode, spacing between items, alignment along the layout, space outside the edge along with the other settings shown here. */
 .integration-card { align-items: center; display: flex; gap: 20px; justify-content: space-between; margin: 0 0 15px; padding: 18px 21px; }
+/* For integration copy h2, set text color to the shared navy 900 value, text size to 14px, space outside the edge to 0 0 4px. */
 .integration-copy h2 { color: var(--navy-900); font-size: 14px; margin: 0 0 4px; }
+/* For integration copy p:last-child, set text color to the shared muted value, text size to 11px, space outside the edge to 0. */
 .integration-copy p:last-child { color: var(--muted); font-size: 11px; margin: 0; }
+/* For integration copy eyebrow, set text size to 9px, margin bottom to 3px. */
 .integration-copy .eyebrow { font-size: 9px; margin-bottom: 3px; }
+/* For integration actions, set layout mode to flex, flex to 0 0 auto, spacing between items to 8px. */
 .integration-actions { display: flex; flex: 0 0 auto; gap: 8px; }
+/* For integration hint, set text color to the shared muted value, text size to 11px, space outside the edge to 0, space inside the edge to 0 21px 10px. */
 .integration-hint { color: var(--muted); font-size: 11px; margin: 0; padding: 0 21px 10px; }
+/* For secondary button when disabled, calendar button when disabled, set pointer style to not-allowed, visibility to .55. */
 .secondary-button:disabled, .calendar-button:disabled { cursor: not-allowed; opacity: .55; }
+/* For quiet button, set background, border, corner rounding, text color, pointer style along with the other settings shown here. */
 .quiet-button { background: #f3f7f7; border: 1px solid #dce7e9; border-radius: 5px; color: var(--navy-700); cursor: pointer; font-size: 11px; font-weight: 650; min-height: 36px; padding: 8px 12px; }
+/* For quiet button when the pointer is over it, set background to #e7f2f1, border color to #bfd9d7. */
 .quiet-button:hover { background: #e7f2f1; border-color: #bfd9d7; }
+/* For document heading, set alignment across the layout to center. */
 .document-heading { align-items: center; }
+/* For documents panel, set margin top to 15px, handling of extra content to hidden. */
 .documents-panel { margin-top: 15px; overflow: hidden; }
+/* For document search, set border bottom to 1px solid #edf1f3, layout mode to grid, spacing between items to 7px, space inside the edge to 15px 21px. */
 .document-search { border-bottom: 1px solid #edf1f3; display: grid; gap: 7px; padding: 15px 21px; }
+/* For document search label, set text color to the shared ink value, text size to 11px, text thickness to 650. */
 .document-search label { color: var(--ink); font-size: 11px; font-weight: 650; }
+/* For document search directly inside div, set layout mode to flex, spacing between items to 8px. */
 .document-search > div { display: flex; gap: 8px; }
+/* For document search input, set background, border, corner rounding, text color, flex along with the other settings shown here. */
 .document-search input { background: #fff; border: 1px solid #cfd9de; border-radius: 5px; color: var(--ink); flex: 1; min-width: 0; padding: 8px 10px; }
+/* For document search input when focused, set border color to #76bbb8, shadow to 0 0 0 3px rgba(8,127,125,.1), focus outline to 0. */
 .document-search input:focus { border-color: #76bbb8; box-shadow: 0 0 0 3px rgba(8,127,125,.1); outline: 0; }
+/* For document list li, set alignment across the layout, border bottom, layout mode, spacing between items, alignment along the layout along with the other settings shown here. */
 .document-list li { align-items: center; border-bottom: 1px solid #edf1f3; display: flex; gap: 18px; justify-content: space-between; padding: 14px 0; }
+/* For document list li:last-child, set border bottom to 0. */
 .document-list li:last-child { border-bottom: 0; }
+/* For document row copy, set minimum width to 0. */
 .document-row-copy { min-width: 0; }
+/* For document row copy strong, set text color to the shared navy 900 value, layout mode to block, text size to 12px, overflow wrap to anywhere. */
 .document-row-copy strong { color: var(--navy-900); display: block; font-size: 12px; overflow-wrap: anywhere; }
+/* For document row copy p, set text color to the shared muted value, text size to 11px, line spacing to 1.5, space outside the edge to 4px 0 0. */
 .document-row-copy p { color: var(--muted); font-size: 11px; line-height: 1.5; margin: 4px 0 0; }
+/* For document source, set text color to #81939c, layout mode to inline-block, text size to 10px, margin top to 5px. */
 .document-source { color: #81939c; display: inline-block; font-size: 10px; margin-top: 5px; }
+/* For document row actions, set alignment across the layout to center, layout mode to flex, flex to 0 0 auto, spacing between items to 12px. */
 .document-row-actions { align-items: center; display: flex; flex: 0 0 auto; gap: 12px; }
+/* For drive document choice, set alignment across the layout, background, border, corner rounding, text color along with the other settings shown here. */
 .drive-document-choice { align-items: center; background: transparent; border: 0; border-radius: 6px; color: inherit; cursor: pointer; display: flex; flex: 1; font: inherit; gap: 18px; justify-content: space-between; min-width: 0; padding: 5px 8px; text-align: left; }
+/* For drive document choice when the pointer is over it document row copy strong, set text color to the shared teal value, text decoration to underline. */
 .drive-document-choice:hover .document-row-copy strong { color: var(--teal); text-decoration: underline; }
+/* For drive document choice when keyboard focus is visible, set focus outline to 3px solid rgba(8,127,125,.24), space around the focus outline to 2px. */
 .drive-document-choice:focus-visible { outline: 3px solid rgba(8,127,125,.24); outline-offset: 2px; }
+/* For drive document choice when disabled, set pointer style to default, visibility to .72. */
 .drive-document-choice:disabled { cursor: default; opacity: .72; }
+/* For drive document choice action, set background, corner rounding, text color, flex, text size along with the other settings shown here. */
 .drive-document-choice-action { background: #e8f4f3; border-radius: 6px; color: var(--teal); flex: 0 0 auto; font-size: 11px; font-weight: 650; padding: 8px 11px; }
+/* For document download, set text color to the shared teal value, text size to 11px, text thickness to 650. */
 .document-download { color: var(--teal); font-size: 11px; font-weight: 650; }
+/* For document download when the pointer is over it, set text decoration to underline. */
 .document-download:hover { text-decoration: underline; }
+/* For document list empty, set space inside the edge to 28px 18px 31px. */
 .document-list-empty { padding: 28px 18px 31px; }
+/* For document list empty document icon, set height to 42px, margin bottom to 10px, width to 42px. */
 .document-list-empty .document-icon { height: 42px; margin-bottom: 10px; width: 42px; }
+/* For document list empty strong, set text color to the shared navy 900 value, text size to 12px. */
 .document-list-empty strong { color: var(--navy-900); font-size: 12px; }
+/* For document list empty p, set text color to the shared muted value, text size to 11px, space outside the edge to 4px 0 0. */
 .document-list-empty p { color: var(--muted); font-size: 11px; margin: 4px 0 0; }
+/* For drive panel surface heading, set border bottom to 0. */
 .drive-panel .surface-heading { border-bottom: 0; }
+/* For drive panel integration hint, set padding bottom to 10px. */
 .drive-panel .integration-hint { padding-bottom: 10px; }
+/* For drive chooser launch, set space inside the edge to 0 21px 19px. */
 .drive-chooser-launch { padding: 0 21px 19px; }
+/* For drive chooser dialog, set background, border, corner rounding, shadow, text color along with the other settings shown here. */
 .drive-chooser-dialog { background: #fff; border: 0; border-radius: 12px; box-shadow: 0 24px 70px rgba(9, 31, 48, .28); color: var(--ink); max-height: min(760px, calc(100vh - 36px)); max-width: 720px; overflow: hidden; padding: 0; width: calc(100% - 32px); }
+/* For drive chooser dialog::backdrop, set background to rgba(7, 24, 39, .55), backdrop filter to blur(2px). */
 .drive-chooser-dialog::backdrop { background: rgba(7, 24, 39, .55); backdrop-filter: blur(2px); }
+/* For drive chooser content, set layout mode to flex, direction in which items are laid out to column, max height to min(760px, calc(100vh - 36px)). */
 .drive-chooser-content { display: flex; flex-direction: column; max-height: min(760px, calc(100vh - 36px)); }
+/* For drive chooser content surface heading, set border bottom to 1px solid #edf1f3, flex to 0 0 auto. */
 .drive-chooser-content .surface-heading { border-bottom: 1px solid #edf1f3; flex: 0 0 auto; }
+/* For drive chooser content document search, set flex to 0 0 auto. */
 .drive-chooser-content .document-search { flex: 0 0 auto; }
+/* For drive chooser content view message, set space outside the edge to 0 21px. */
 .drive-chooser-content .view-message { margin: 0 21px; }
+/* For drive chooser content document list, set flex to 1 1 auto, minimum height to 90px, handling of extra content to auto. */
 .drive-chooser-content .document-list { flex: 1 1 auto; min-height: 90px; overflow: auto; }
+/* For drive chooser footer, set alignment across the layout, border top, layout mode, flex, spacing between items along with the other settings shown here. */
 .drive-chooser-footer { align-items: center; border-top: 1px solid #edf1f3; display: flex; flex: 0 0 auto; gap: 8px; justify-content: flex-end; padding: 13px 21px; }
+/* For drive chooser footer quiet label, set margin right to auto. */
 .drive-chooser-footer .quiet-label { margin-right: auto; }
+/* For drive chooser footer button when disabled, set pointer style to not-allowed, visibility to .55. */
 .drive-chooser-footer button:disabled { cursor: not-allowed; opacity: .55; }
+/* For document detail panel, set margin top to 15px, handling of extra content to hidden. */
 .document-detail-panel { margin-top: 15px; overflow: hidden; }
+/* For document detail panel surface heading, set spacing between items to 14px. */
 .document-detail-panel .surface-heading { gap: 14px; }
+/* For document body, set background, text color, font, space outside the edge, max height along with the other settings shown here. */
 .document-body { background: #fbfcfc; color: #435965; font: 12px/1.7 ui-monospace, SFMono-Regular, Menlo, monospace; margin: 0; max-height: 65vh; overflow: auto; padding: 21px; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* For document detail panel view message, set space outside the edge to 12px 21px 0. */
 .document-detail-panel .view-message { margin: 12px 21px 0; }
 
+/* For to, set transform to rotate(360deg). */
 @keyframes orbit-turn { to { transform: rotate(360deg); } }
+/* For 50%, set transform to translateY(-3px). */
 @keyframes emblem-breathe { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+/* Use the following styles on screens matching (prefers-reduced-motion: reduce). */
 @media (prefers-reduced-motion: reduce) {
+	/* For html, set scroll behavior to auto. */
 	html { scroll-behavior: auto; }
+	/* For *, *::before, *::after, set animation duration to .01ms with priority over ordinary styling rules, animation iteration count to 1 with priority over ordinary styling rules, scroll behavior to auto with priority over ordinary styling rules, transition duration to .01ms with priority over ordinary styling rules. */
 	*, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }
+/* Apply the rules in this block when the browser is at most 900px wide. Settings here override earlier layout rules for the matching elements so the controls can fit on a narrower screen. */
 @media (max-width: 900px) {
+	/* Build the left workspace navigation as a vertical column. Its fixed flex size gives it a predictable width beside the main area. Sticky positioning keeps it in view as the rest of the page scrolls at larger sizes. */
 	.sidebar { flex-basis: 205px; padding-left: 12px; padding-right: 12px; }
+	/* For ticket layout, set column sizes to minmax(250px, .9fr) minmax(0, 1.2fr). */
 	.ticket-layout { grid-template-columns: minmax(250px, .9fr) minmax(0, 1.2fr); }
+	/* For assistant page, set minimum height to min(650px, calc(100vh - 140px)). */
 	.assistant-page { min-height: min(650px, calc(100vh - 140px)); }
+	/* For assistant content, set maximum width to 720px. */
 	.assistant-content { max-width: 720px; }
 }
+/* Apply the rules in this block when the browser is at most 680px wide. Settings here override earlier layout rules for the matching elements so the controls can fit on a narrower screen. */
 @media (max-width: 680px) {
+	/* For app shell, set layout mode to block. */
 	.app-shell { display: block; }
+	/* Build the left workspace navigation as a vertical column. Its fixed flex size gives it a predictable width beside the main area. Sticky positioning keeps it in view as the rest of the page scrolls at larger sizes. */
 	.sidebar { background: #fff; border-bottom: 1px solid var(--line); display: block; min-height: 0; padding: 11px 15px 9px; position: sticky; top: 0; z-index: 5; }
+	/* Build the left workspace navigation as a vertical column. Its fixed flex size gives it a predictable width beside the main area. Sticky positioning keeps it in view as the rest of the page scrolls at larger sizes. */
 	.sidebar { height: auto; }
+	/* For sidebar brand lockup, set layout mode to none. */
 	.sidebar .brand-lockup { display: none; }
+	/* For primary nav, set layout mode to grid, spacing between items to 3px, column sizes to repeat(4, minmax(0, 1fr)), space outside the edge to 0. */
 	.primary-nav { display: grid; gap: 3px; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; }
+	/* For assistant nav group, set grid column to 1 / -1. */
 	.assistant-nav-group { grid-column: 1 / -1; }
+	/* For sidebar chats, set space outside the edge to 4px 0 7px. */
 	.sidebar-chats { margin: 4px 0 7px; }
+	/* For sidebar chats heading, set space outside the edge to 0 0 3px, space inside the edge to 0 2px. */
 	.sidebar-chats-heading { margin: 0 0 3px; padding: 0 2px; }
+	/* For assistant chat list, set direction in which items are laid out to row, max height to 64px, overflow x to auto, overflow y to hidden. */
 	.assistant-chat-list { flex-direction: row; max-height: 64px; overflow-x: auto; overflow-y: hidden; }
+	/* For assistant chat row, set background to rgba(255,255,255,.08), border to 1px solid rgba(255,255,255,.08), flex to 0 0 180px. */
 	.assistant-chat-row { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.08); flex: 0 0 180px; }
+	/* For assistant chat more, set visibility to 1. */
 	.assistant-chat-more { opacity: 1; }
+	/* For assistant chat menu, set top to 31px. */
 	.assistant-chat-menu { top: 31px; }
+	/* For nav link, set corner rounding, text color, direction in which items are laid out, text size, spacing between items along with the other settings shown here. */
 	.nav-link { border-radius: 6px; color: #627683; flex-direction: column; font-size: 10px; gap: 4px; justify-content: center; min-height: 56px; padding: 5px 3px; }
+	/* For nav link when the pointer is over it, set background to #f2f7f7, text color to the shared ink value. */
 	.nav-link:hover { background: #f2f7f7; color: var(--ink); }
+	/* For nav linkis active, set background to #e8f5f4, shadow to inset 0 -2px the shared teal value, text color to the shared navy 900 value. */
 	.nav-link.is-active { background: #e8f5f4; box-shadow: inset 0 -2px var(--teal); color: var(--navy-900); }
+	/* For nav icon, set flex basis to 19px. */
 	.nav-icon { flex-basis: 19px; }
+	/* For nav linkis active nav icon, set stroke to the shared teal value. */
 	.nav-link.is-active .nav-icon { stroke: var(--teal); }
+	/* For sidebar footer, set layout mode to none. */
 	.sidebar-footer { display: none; }
+	/* For topbar, set height to 62px, alignment along the layout to space-between, space inside the edge to 0 17px. */
 	.topbar { height: 62px; justify-content: space-between; padding: 0 17px; }
+	/* For mobile brand, set layout mode to flex. */
 	.mobile-brand { display: flex; }
+	/* For user menu, set spacing between items to 8px. */
 	.user-menu { gap: 8px; }
+	/* For user details, set layout mode to none. */
 	.user-details { display: none; }
+	/* For logout button, set margin left to 4px. */
 	.logout-button { margin-left: 4px; }
+	/* For content wrap, set space inside the edge to 27px 17px 35px. */
 	.content-wrap { padding: 27px 17px 35px; }
+	/* For assistant page, set minimum height to min(620px, calc(100svh - 160px)). */
 	.assistant-page { min-height: min(620px, calc(100svh - 160px)); }
+	/* For assistant content, set spacing between items to 14px, column sizes to minmax(0, 1fr), space inside the edge to 19px 0 28px. */
 	.assistant-content { gap: 14px; grid-template-columns: minmax(0, 1fr); padding: 19px 0 28px; }
+	/* For assistant emblem, set height to 128px, margin bottom to 23px, transform to scale(.88), width to 128px. */
 	.assistant-emblem { height: 128px; margin-bottom: 23px; transform: scale(.88); width: 128px; }
+	/* For prompt composer, set corner rounding to 13px, padding left to 14px. */
 	.prompt-composer { border-radius: 13px; padding-left: 14px; }
+	/* For ticket layout, set column sizes to 1fr. */
 	.ticket-layout { grid-template-columns: 1fr; }
+	/* For ticket detail, set grid row to 2. */
 	.ticket-detail { grid-row: 2; }
+	/* For back link, set margin bottom to 23px. */
 	.back-link { margin-bottom: 23px; }
+	/* For integration card, set alignment across the layout to flex-start, direction in which items are laid out to column, spacing between items to 13px, space inside the edge to 16px. */
 	.integration-card { align-items: flex-start; flex-direction: column; gap: 13px; padding: 16px; }
+	/* For integration actions, set flex wrap to wrap. */
 	.integration-actions { flex-wrap: wrap; }
+	/* For drive chooser launch, set padding left to 15px, padding right to 15px. */
 	.drive-chooser-launch { padding-left: 15px; padding-right: 15px; }
+	/* For drive chooser content surface heading, set alignment across the layout to flex-start. */
 	.drive-chooser-content .surface-heading { align-items: flex-start; }
+	/* For drive chooser content surface heading h2, set text size to 16px. */
 	.drive-chooser-content .surface-heading h2 { font-size: 16px; }
+	/* For drive chooser content document search, set padding left to 15px, padding right to 15px. */
 	.drive-chooser-content .document-search { padding-left: 15px; padding-right: 15px; }
+	/* For drive chooser content document list, set padding left to 15px, padding right to 15px. */
 	.drive-chooser-content .document-list { padding-left: 15px; padding-right: 15px; }
+	/* For drive chooser content view message, set margin left to 15px, margin right to 15px. */
 	.drive-chooser-content .view-message { margin-left: 15px; margin-right: 15px; }
+	/* For drive chooser footer, set flex wrap to wrap, padding left to 15px, padding right to 15px. */
 	.drive-chooser-footer { flex-wrap: wrap; padding-left: 15px; padding-right: 15px; }
+	/* For document search, set padding left to 15px, padding right to 15px. */
 	.document-search { padding-left: 15px; padding-right: 15px; }
+	/* For document list, set padding left to 15px, padding right to 15px. */
 	.document-list { padding-left: 15px; padding-right: 15px; }
+	/* For document list li, set alignment across the layout to flex-start, direction in which items are laid out to column, spacing between items to 9px. */
 	.document-list li { align-items: flex-start; flex-direction: column; gap: 9px; }
+	/* For document row actions, set flex wrap to wrap. */
 	.document-row-actions { flex-wrap: wrap; }
+	/* For calendar event list, set padding left to 15px, padding right to 15px. */
 	.calendar-event-list { padding-left: 15px; padding-right: 15px; }
+	/* For calendar event list time, set flex basis to 135px. */
 	.calendar-event-list time { flex-basis: 135px; }
 }
+/* Apply the rules in this block when the browser is at most 640px wide. Settings here override earlier layout rules for the matching elements so the controls can fit on a narrower screen. */
 @media (max-width: 640px) {
+	/* For auth shell, set alignment across the layout to flex-start, space inside the edge to 16px. */
 	.auth-shell { align-items: flex-start; padding: 16px; }
+	/* Put the demo cards in three equal grid columns with space between them. The responsive rules later in the file adjust the layout on smaller screens. */
 	.demo-account-grid { grid-template-columns: 1fr; }
+	/* For demo account card, set minimum height to 0. */
 	.demo-account-card { min-height: 0; }
+	/* For demo account top, set margin bottom to 12px. */
 	.demo-account-top { margin-bottom: 12px; }
+	/* For demo account identity, set margin top to 12px. */
 	.demo-account-identity { margin-top: 12px; }
+	/* For auth card, set space inside the edge to 26px 22px. */
 	.auth-card { padding: 26px 22px; }
 }
+/* Apply the rules in this block when the browser is at most 560px wide. Settings here override earlier layout rules for the matching elements so the controls can fit on a narrower screen. */
 @media (max-width: 560px) {
+	/* For assistant content h1, set text size to 30px. */
 	.assistant-content h1 { font-size: 30px; }
+	/* For auth card, set space inside the edge to 26px 22px. */
 	.auth-card { padding: 26px 22px; }
+	/* For assistant intro, set text size to 13px. */
 	.assistant-intro { font-size: 13px; }
+	/* For connection note, set alignment across the layout to flex-start, line spacing to 1.5. */
 	.connection-note { align-items: flex-start; line-height: 1.5; }
+	/* For calendar table wrap, set space inside the edge to 0 8px. */
 	.calendar-table-wrap { padding: 0 8px; }
+	/* For calendar toolbar, set padding left to 14px, padding right to 14px. */
 	.calendar-toolbar { padding-left: 14px; padding-right: 14px; }
+	/* For calendar table td, set height to 54px, space inside the edge to 4px. */
 	.calendar-table td { height: 54px; padding: 4px; }
+	/* For calendar table td time, set text size to 10px, height to 24px, width to 24px. */
 	.calendar-table td time { font-size: 10px; height: 24px; width: 24px; }
+	/* For surface heading, set padding left to 15px, padding right to 15px. */
 	.surface-heading { padding-left: 15px; padding-right: 15px; }
+	/* For ticket meta, ticket description, comments section, set padding left to 15px, padding right to 15px. */
 	.ticket-meta, .ticket-description, .comments-section { padding-left: 15px; padding-right: 15px; }
+	/* For comment form, set margin left to 15px, margin right to 15px. */
 	.comment-form { margin-left: 15px; margin-right: 15px; }
 }
+/* Apply the rules in this block when the browser is at most 960px wide. Settings here override earlier layout rules for the matching elements so the controls can fit on a narrower screen. */
 @media (min-width: 641px) and (max-width: 960px) {
+	/* Put the demo cards in three equal grid columns with space between them. The responsive rules later in the file adjust the layout on smaller screens. */
 	.demo-account-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
