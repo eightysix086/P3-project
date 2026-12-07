@@ -114,7 +114,11 @@ for migration details.
 
 | Account | Role | Capability |
 |---|---|---|
+<<<<<<< HEAD
 | `administrator.demo` | CEO Demo (`administrator`) | View and comment on all tickets, assign them to active Support users, review submitted requests, read all built-in documents and company Drive imports, and manage synthetic demo accounts. |
+=======
+| `administrator.demo` | CEO Demo (`administrator`) | View and comment on all tickets; assign or unassign tickets to active Support accounts; manage synthetic demo accounts and role assignments; access all ten documents, including five CEO-only documents. |
+>>>>>>> 49954b30b43c33828bbf99ec8a81c7a3efc84448
 | `support.demo` | Support | View and comment only on tickets assigned to this Support account or explicitly designated to it; access five shared documents. Cannot create tickets or change status. |
 | `employee.demo` | Employee | Create tickets and view or comment only on tickets they own; access two shared documents. |
 
@@ -124,8 +128,14 @@ document access. Employees, Support, and Administrators can submit an access
 request under their database permissions. A request never grants access by
 itself: an approver other than the requester must approve the exact eight-hour
 grant, then the requester must execute it within ten minutes. The grant expires
+<<<<<<< HEAD
 after eight hours; the request itself expires after 24 hours. No role can
 change ticket status.
+=======
+after eight hours; the request itself expires after 24 hours. Administrators
+can read and comment on all tickets and assign them to active Support accounts.
+No role can change ticket status.
+>>>>>>> 49954b30b43c33828bbf99ec8a81c7a3efc84448
 
 The sign-in cards fill the username only. Each account still requires its
 password and the normal authentication flow. Permissions are loaded from the
