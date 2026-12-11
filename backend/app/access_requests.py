@@ -24,9 +24,10 @@ from fastapi import APIRouter, Header, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
 # Use append retrieval event from the project’s audit file.
+from app import company_documents, google, google_documents
 from app.audit import append_retrieval_event
 # Use current user, require CSRF from the project’s auth file.
-from app.auth import CurrentUser, require_csrf
+from app.auth import CurrentUser, _user_query, require_csrf
 # Use database session from the project’s database file.
 from app.database import database_session
 # Use access request create, action approval review, document read role, require permission from the project’s policy file.
@@ -77,6 +78,7 @@ class DecisionBody(BaseModel):
 
     # Expect decision to be “approve” and “reject” in literal.
     decision: Literal["approve", "reject"]
+    activate: bool = False
 
 
 # Find the unique ID used to group audit entries for this request.
@@ -96,7 +98,7 @@ def _correlation_id(request: Request) -> UUID:
 
 # Create a fingerprint from the requester, document and grant duration. Review and execution can
 # recalculate it to verify that the details still match what the approver saw.
-def _digest(requester_id: UUID, document_id: UUID, duration_hours: int) -> str:
+def _digest(requester_id: UUID, document_id: UUID, duration_hours: int, google_binding: str | None = None) -> str:
     """Internal helper for the digest step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
     # Save dumps using a record with “action”, “requester_user_id”, “document_id”, “grant_duration_hours” on JSON as canonical.
     canonical = json.dumps(
@@ -110,6 +112,7 @@ def _digest(requester_id: UUID, document_id: UUID, duration_hours: int) -> str:
             "document_id": str(document_id),
             # Put duration hours in the “grant_duration_hours” field.
             "grant_duration_hours": duration_hours,
+            **({"google_requester_binding": google_binding} if google_binding else {}),
         },
         # Give this call yes for sort keys.
         sort_keys=True,
@@ -267,6 +270,26 @@ def _require_csrf_or_audit(
 
 # Record a pending request for temporary access to an eligible internal document. This stores what the user
 # asked to do, along with an expiry and a fingerprint of those details.
+# Only seeded titles are enumerable. An employee can also request an authored document if its owner
+# provides the reference. The reference starts a review and does not authorize a read.
+_LISTED_FOR_REQUESTS = """
+    slug LIKE 'synthetic-%%' AND drive_import_owner_id IS NULL AND author_user_id IS NULL
+"""
+_REQUESTABLE = f"""({_LISTED_FOR_REQUESTS} OR
+    (slug LIKE 'authored-%%' AND drive_import_owner_id IS NULL AND author_user_id IS NOT NULL))"""
+
+
+@router.get("/access-requests/catalogue")
+def access_request_catalogue(user: CurrentUser) -> dict[str, Any]:
+    require_permission(user, ACCESS_REQUEST_CREATE)
+    with database_session() as connection:
+        rows = connection.execute(
+            "SELECT document_id, title FROM documents WHERE " + _LISTED_FOR_REQUESTS + " ORDER BY title",
+            (),
+        ).fetchall()
+    return {"items": rows}
+
+
 def create_access_request_for_user(
     # Receive FastAPI’s request object. It gives the handler access to the browser’s session, incoming
     # headers and the tracking data set by middleware.
@@ -287,8 +310,27 @@ def create_access_request_for_user(
     require_permission(user, ACCESS_REQUEST_CREATE)
     # Save a random unique ID as request ID.
     request_id = uuid4()
-    # Save digest using “user_id_value” in user, document ID, grant duration hours as parameter digest.
-    parameter_digest = _digest(user["user_id_value"], document_id, GRANT_DURATION_HOURS)
+    requester_id = user["user_id_value"]
+    google_binding = None
+    with database_session() as connection:
+        eligible = connection.execute(
+            "SELECT 1 FROM documents WHERE document_id = %s AND " + _REQUESTABLE,
+            (document_id,),
+        ).fetchone()
+        google_target = None if eligible else company_documents.google_access_target(connection, document_id, requester_id)
+        if google_target:
+            google_binding = google.google_connection_binding(requester_id)
+        if not eligible and not google_target:
+            _audit(connection, request, user, operation="access.request", outcome="denied", request_id=request_id,
+                   reason="not_found_or_out_of_scope")
+        elif google_target and not google_binding:
+            _audit(connection, request, user, operation="access.request", outcome="denied", request_id=request_id,
+                   reason="permission_denied")
+    if not eligible and not google_target:
+        raise HTTPException(404, "This document is unavailable in the request catalogue.")
+    if google_target and not google_binding:
+        raise HTTPException(409, "Connect your own Google account before requesting temporary Google Doc access.")
+    parameter_digest = _digest(requester_id, document_id, GRANT_DURATION_HOURS, google_binding)
     # Open a transaction for the database steps indented below. Related changes are committed together when
     # the block finishes successfully, and an exception leaving the block rolls those changes back.
     with database_session() as connection:
@@ -298,11 +340,18 @@ def create_access_request_for_user(
             # rows qualify. The driver receives the values for the placeholders separately from the query
             # text.
             """UPDATE access_requests AS ar SET status = 'expired'
-               WHERE ar.requester_user_id = %s AND ar.document_id = %s
+               WHERE ar.requester_user_id = %s AND coalesce(ar.document_id, ar.google_document_id) = %s
                  AND ar.status = 'pending' AND ar.expires_at <= now()""",
             # Use “user_id_value” in user and document ID in the operation started above.
             (user["user_id_value"], document_id),
         )
+        if google_binding:
+            connection.execute(
+                """UPDATE access_requests SET status = 'expired'
+                   WHERE requester_user_id = %s AND google_document_id = %s
+                     AND status = 'pending' AND google_requester_binding <> %s""",
+                (requester_id, document_id, google_binding),
+            )
         # Run a database update involving access requests, action approvals.
         connection.execute(
             # Change the matching records in the access_requests table. The WHERE conditions decide which
@@ -311,7 +360,7 @@ def create_access_request_for_user(
             """UPDATE access_requests AS ar SET status = 'expired'
                FROM action_approvals AS aa
                WHERE aa.request_id = ar.request_id
-                 AND ar.requester_user_id = %s AND ar.document_id = %s
+                 AND ar.requester_user_id = %s AND coalesce(ar.document_id, ar.google_document_id) = %s
                  AND ar.status = 'approved' AND aa.expires_at <= now()""",
             # Use “user_id_value” in user and document ID in the operation started above.
             (user["user_id_value"], document_id),
@@ -323,13 +372,11 @@ def create_access_request_for_user(
             # happened. The WHERE conditions decide which rows qualify. The driver receives the values for
             # the placeholders separately from the query text.
             """INSERT INTO access_requests (
-                   request_id, requester_user_id, document_id, action_key,
+                   request_id, requester_user_id, document_id, google_document_id, google_requester_binding, action_key,
                    justification, grant_duration_hours, parameter_digest,
                    status, correlation_id
-               ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'pending', %s)
-               ON CONFLICT (requester_user_id, document_id)
-                   WHERE status IN ('pending', 'approved')
-               DO NOTHING
+               ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'pending', %s)
+               ON CONFLICT DO NOTHING
                RETURNING request_id, status, created_at, expires_at""",
             # Use a group of 8 items in the operation started above.
             (
@@ -338,7 +385,9 @@ def create_access_request_for_user(
                 # Use “user_id_value” in user in the operation started above.
                 user["user_id_value"],
                 # Use document ID in the operation started above.
-                document_id,
+                document_id if eligible else None,
+                document_id if google_target else None,
+                google_binding,
                 # Use action key in the operation started above.
                 ACTION_KEY,
                 # Use justification in the operation started above.
@@ -362,7 +411,7 @@ def create_access_request_for_user(
                 # text.
                 """SELECT request_id, status, created_at, expires_at
                    FROM access_requests
-                   WHERE requester_user_id = %s AND document_id = %s
+                   WHERE requester_user_id = %s AND coalesce(document_id, google_document_id) = %s
                      AND status IN ('pending', 'approved')
                    ORDER BY created_at DESC LIMIT 1""",
                 # Use “user_id_value” in user and document ID in the operation started above.
@@ -401,6 +450,7 @@ def create_access_request_for_user(
         "expires_at": inserted["expires_at"],
         # Put grant duration hours in the “grant_duration_hours” field.
         "grant_duration_hours": GRANT_DURATION_HOURS,
+        "provider": "google" if google_target else "internal",
     }
 
 
@@ -450,10 +500,14 @@ def list_own_access_requests(request: Request, user: CurrentUser) -> dict[str, l
         rows = connection.execute(
             # Read matching data from the access_requests table. The WHERE conditions decide which rows
             # qualify. The driver receives the values for the placeholders separately from the query text.
-            """SELECT ar.request_id, ar.document_id, ar.status, ar.created_at,
-                      ar.expires_at, aa.expires_at AS approval_expires_at
+            f"""SELECT ar.request_id, coalesce(ar.document_id, ar.google_document_id) AS document_id,
+                      ar.status, ar.created_at, ar.google_document_id, ar.google_grant_failure,
+                      ar.expires_at, ar.justification, aa.expires_at AS approval_expires_at,
+                      d.title AS document_title, coalesce(dug.expires_at, ar.google_grant_expires_at) AS grant_expires_at
                FROM access_requests AS ar
                LEFT JOIN action_approvals AS aa ON aa.request_id = ar.request_id
+               LEFT JOIN documents AS d ON d.document_id = ar.document_id AND {_REQUESTABLE}
+               LEFT JOIN document_user_grants AS dug ON dug.source_request_id = ar.request_id
                WHERE ar.requester_user_id = %s
                ORDER BY ar.created_at DESC LIMIT 50""",
             # Use “user_id_value” in user in the operation started above.
@@ -493,6 +547,11 @@ def list_own_access_requests(request: Request, user: CurrentUser) -> dict[str, l
                 "expires_at": row["expires_at"],
                 # Put “approval_expires_at” in row in the “approval_expires_at” field.
                 "approval_expires_at": row["approval_expires_at"],
+                "document_title": row["document_title"],
+                "justification": row["justification"],
+                "grant_expires_at": row["grant_expires_at"],
+                "provider": "google" if row["google_document_id"] else "internal",
+                "execution_message": google_documents.temporary_grant_message(row["google_grant_failure"]),
             }
             # Use row in the operation started above.
             for row in rows
@@ -515,14 +574,16 @@ def list_pending_approvals(request: Request, user: CurrentUser) -> dict[str, lis
         rows = connection.execute(
             # Read matching data from the access_requests table. The WHERE conditions decide which rows
             # qualify.
-            """SELECT ar.request_id, ar.requester_user_id, requester.identity_subject,
-                      requester.display_name AS requester_name, ar.document_id,
-                      d.title AS document_title, ar.action_key, ar.justification,
+            f"""SELECT ar.request_id, ar.requester_user_id, requester.identity_subject,
+                      requester.display_name AS requester_name,
+                      coalesce(ar.document_id, ar.google_document_id) AS document_id, ar.google_document_id,
+                      coalesce(d.title, t.result->>'title') AS document_title, ar.action_key, ar.justification,
                       ar.grant_duration_hours, ar.created_at, ar.expires_at,
                       ar.parameter_digest
                FROM access_requests AS ar
                JOIN users AS requester ON requester.user_id = ar.requester_user_id
-               LEFT JOIN documents AS d ON d.document_id = ar.document_id AND d.drive_import_owner_id IS NULL AND d.author_user_id IS NULL
+               LEFT JOIN documents AS d ON d.document_id = ar.document_id AND {_REQUESTABLE}
+               LEFT JOIN assistant_action_tickets AS t ON t.ticket_id = ar.google_document_id
                WHERE ar.status = 'pending' AND ar.expires_at > now()
                ORDER BY ar.created_at ASC LIMIT 50"""
         ).fetchall()
@@ -560,6 +621,7 @@ def list_pending_approvals(request: Request, user: CurrentUser) -> dict[str, lis
                 "document_id": str(row["document_id"]),
                 # Put “document_title” in row in the “document_title” field.
                 "document_title": row["document_title"],
+                "provider": "google" if row["google_document_id"] else "internal",
                 # Put “action_key” in row in the “action” field.
                 "action": row["action_key"],
                 # Put “justification” in row in the “justification” field.
@@ -575,6 +637,84 @@ def list_pending_approvals(request: Request, user: CurrentUser) -> dict[str, lis
             for row in rows
         ]
     }
+
+
+def _requester_can_receive_access(connection, requester_id: UUID) -> bool:
+    current = _user_query(connection, requester_id)
+    return bool(current and current["is_active"]
+                and ACCESS_REQUEST_CREATE in current["permissions"] and DOCUMENT_READ_ROLE in current["permissions"])
+
+
+def _grant_document_access(connection, request_id, document_id, requester_id, approver_id, executor_id):
+    # The caller holds the request lock. Save one bounded grant, its execution
+    # record, and the final request state in the same transaction.
+    expiry = connection.execute("SELECT now() + interval '8 hours' AS expires_at").fetchone()["expires_at"]
+    connection.execute(
+        """INSERT INTO document_user_grants
+               (grant_id, document_id, user_id, source_request_id, granted_by_user_id, expires_at)
+           VALUES (%s, %s, %s, %s, %s, %s)""",
+        (uuid4(), document_id, requester_id, request_id, approver_id, expiry),
+    )
+    connection.execute(
+        """INSERT INTO action_executions (execution_id, request_id, executor_user_id, approver_user_id)
+           VALUES (%s, %s, %s, %s)""",
+        (uuid4(), request_id, executor_id, approver_id),
+    )
+    connection.execute("UPDATE access_requests SET status = 'executed' WHERE request_id = %s", (request_id,))
+    return expiry
+
+
+def _grant_google_document_access(connection, row, document, approver_id):
+    # Serialize P3 changes to the same Drive file. Google enforces the expiration even while P3 is offline.
+    connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (document["drive_file_id"],))
+    expiry = connection.execute("SELECT date_trunc('second', clock_timestamp()) + interval '8 hours' AS expires_at").fetchone()["expires_at"]
+    permission_id = google_documents.grant_temporary_google_reader(
+        document, row["requester_user_id"], row["google_requester_binding"], expiry,
+    )
+    connection.execute(
+        """UPDATE access_requests SET status = 'executed', google_grant_expires_at = %s, google_permission_id = %s
+           WHERE request_id = %s""", (expiry, permission_id, row["request_id"]),
+    )
+    connection.execute(
+        """INSERT INTO action_executions (execution_id, request_id, executor_user_id, approver_user_id)
+           VALUES (%s, %s, %s, %s)""", (uuid4(), row["request_id"], approver_id, approver_id),
+    )
+    return expiry
+
+
+def _activate_google_approval(request, user, row):
+    # Commit the human decision and audit before contacting Google. A crash can leave an approved request
+    # without a P3 grant, but any provider permission already written still has its own expiration.
+    request_id = row["request_id"]
+    with database_session() as connection:
+        approved = connection.execute(
+            """SELECT 1 FROM access_requests ar JOIN action_approvals aa USING (request_id)
+               WHERE ar.request_id = %s AND ar.status = 'approved' AND aa.decision = 'approve'
+                 AND aa.approver_user_id = %s AND aa.expires_at > clock_timestamp()
+                 AND aa.reviewed_digest = ar.parameter_digest AND ar.parameter_digest = %s
+                 AND ar.google_document_id = %s AND ar.requester_user_id = %s
+                 AND ar.google_requester_binding = %s FOR UPDATE OF ar""",
+            (request_id, user["user_id_value"], row["parameter_digest"], row["google_document_id"],
+             row["requester_user_id"], row["google_requester_binding"]),
+        ).fetchone()
+        if not approved:
+            raise HTTPException(409, "Google document approval is no longer active.")
+        approver = _user_query(connection, user["user_id_value"])
+        if not approver or not approver["is_active"] or ACTION_APPROVAL_REVIEW not in approver["permissions"]:
+            raise HTTPException(403, "This account can no longer approve document access.")
+        try:
+            document = company_documents.google_access_target(connection, row["google_document_id"], row["requester_user_id"])
+            if not document or not _requester_can_receive_access(connection, row["requester_user_id"]):
+                raise google_documents.TemporaryGoogleGrantError("google_connection_changed")
+            expiry = _grant_google_document_access(connection, row, document, user["user_id_value"])
+        except google_documents.TemporaryGoogleGrantError as error:
+            connection.execute("UPDATE access_requests SET status = 'failed', google_grant_failure = %s WHERE request_id = %s",
+                               (error.code, request_id))
+            _audit(connection, request, user, operation="access.execute", outcome="denied",
+                   request_id=request_id, reason="provider_error")
+            return None, error.public_message
+        _audit(connection, request, user, operation="access.execute", outcome="success", request_id=request_id)
+        return expiry, None
 
 
 # Connect POST /admin/approvals/{request_id}/decision to the handler below. POST is the HTTP method the
@@ -615,6 +755,9 @@ def decide_access_request(
     failure: tuple[int, str, str | None] | None = None
     # Start with an empty value for approval expiry.
     approval_expiry = None
+    grant_expiry = None
+    execution_message = None
+    google_activation = None
     # Open a transaction for the database steps indented below. Related changes are committed together when
     # the block finishes successfully, and an exception leaving the block rolls those changes back.
     with database_session() as connection:
@@ -623,7 +766,7 @@ def decide_access_request(
             # Read matching data from the access_requests table. Lock the selected rows until the
             # transaction finishes so another transaction cannot modify them mid-check. The driver receives
             # the values for the placeholders separately from the query text.
-            """SELECT request_id, requester_user_id, document_id, action_key,
+            """SELECT request_id, requester_user_id, document_id, google_document_id, google_requester_binding, action_key,
                       grant_duration_hours, parameter_digest, status, expires_at
                FROM access_requests WHERE request_id = %s FOR UPDATE""",
             # Use request ID in the operation started above.
@@ -674,7 +817,8 @@ def decide_access_request(
         # If the previous checks failed, try this case when “action_key” in row differs from action key or “grant_duration_hours” in row differs from grant duration hours or the opposite of compare digest using “parameter_digest” in row, digest using “requester_user_id” in row, “document_id” in row, “grant_duration_hours” in row on hmac.
         elif row["action_key"] != ACTION_KEY or row["grant_duration_hours"] != GRANT_DURATION_HOURS or not hmac.compare_digest(
             # Use “parameter_digest” in row in the operation started above.
-            row["parameter_digest"], _digest(row["requester_user_id"], row["document_id"], row["grant_duration_hours"])
+            row["parameter_digest"], _digest(row["requester_user_id"], row["document_id"] or row["google_document_id"],
+                                             row["grant_duration_hours"], row["google_requester_binding"])
         ):
             # Run audit using connection.
             _audit(connection, request, user, operation="approval.review", outcome="denied", request_id=request_id, reason="digest_mismatch")
@@ -682,22 +826,30 @@ def decide_access_request(
             failure = (409, "Access request failed integrity validation.", "digest_mismatch")
         # Use this path when none of the preceding conditions matched.
         else:
+            google_target = row["google_document_id"]
+            activate = payload.activate or bool(google_target)
             # Save one result row from the result of running “SELECT 1 FROM documents WHERE document_id = %s AND drive_import_owne…” with “document_id” in row as document exists.
-            document_exists = connection.execute(
-                # Ask the documents table whether a matching row exists. The query only needs the number
-                # one to signal a match. The WHERE conditions decide which rows qualify. The driver
-                # receives the values for the placeholders separately from the query text.
-                "SELECT 1 FROM documents WHERE document_id = %s AND drive_import_owner_id IS NULL AND author_user_id IS NULL",
-                # Use “document_id” in row in the operation started above.
-                (row["document_id"],),
-            ).fetchone()
+            if google_target:
+                document = (company_documents.google_access_target(connection, google_target, row["requester_user_id"])
+                            if payload.decision == "approve" else True)
+            else:
+                document = connection.execute(
+                    "SELECT 1 FROM documents WHERE document_id = %s AND " + _REQUESTABLE + " FOR KEY SHARE",
+                    (row["document_id"],),
+                ).fetchone()
             # Continue here if the check for document exists fails.
-            if not document_exists:
+            if not document:
                 # Run audit using connection.
                 _audit(connection, request, user, operation="approval.review", outcome="denied", request_id=request_id, reason="not_found_or_out_of_scope")
                 # Save 404 and “Access request target is unavailable.” and “not_found_or_out_of_scope” as failure.
                 failure = (404, "Access request target is unavailable.", "not_found_or_out_of_scope")
             # Use this path when none of the preceding conditions matched.
+            elif activate and payload.decision == "approve" and not _requester_can_receive_access(
+                connection, row["requester_user_id"],
+            ):
+                _audit(connection, request, user, operation="approval.review", outcome="denied",
+                       request_id=request_id, reason="permission_denied")
+                failure = (409, "The requester is no longer eligible for document access.", "permission_denied")
             else:
                 # Save a random unique ID as approval ID.
                 approval_id = uuid4()
@@ -734,16 +886,31 @@ def decide_access_request(
                 )
                 # Run audit using connection.
                 _audit(connection, request, user, operation="approval.review", outcome="success", request_id=request_id)
+                if decision == "approve" and activate:
+                    if google_target:
+                        google_activation = row
+                    else:
+                        grant_expiry = _grant_document_access(
+                            connection, request_id, row["document_id"], row["requester_user_id"],
+                            user["user_id_value"], user["user_id_value"],
+                        )
+                        _audit(connection, request, user, operation="access.execute", outcome="success",
+                               request_id=request_id)
+
     # Continue here if failure.
     if failure:
         # Stop this path by raising a web error response using status code set to item at position 0 in failure (counting from zero), detail set to item at position 1 in failure (counting from zero).
         raise HTTPException(status_code=failure[0], detail=failure[1])
+    if google_activation:
+        grant_expiry, execution_message = _activate_google_approval(request, user, google_activation)
     # Return a record with “request_id”, “status”, “approval_expires_at” to the caller.
     return {
         # Put request ID as text in the “request_id” field.
         "request_id": str(request_id),
         # Put “approved” when decision from payload equals “approve”, otherwise “rejected” in the “status” field.
-        "status": "approved" if payload.decision == "approve" else "rejected",
+        "status": "failed" if execution_message else ("executed" if grant_expiry else ("approved" if payload.decision == "approve" else "rejected")),
+        "grant_expires_at": grant_expiry,
+        "execution_message": execution_message,
         # Put approval expiry in the “approval_expires_at” field.
         "approval_expires_at": approval_expiry,
     }
@@ -839,6 +1006,10 @@ def execute_approved_access_request(
             )
             # Save 404 and “Access request not found.” as failure.
             failure = (404, "Access request not found.")
+        elif row["document_id"] is None:
+            _audit(connection, request, user, operation="access.execute", outcome="denied",
+                   request_id=request_id, reason="permission_denied")
+            failure = (409, "Google access requests can only be activated as part of administrator approval.")
         # If the previous checks failed, try this case when “status” in row differs from “approved” or “decision” in row differs from “approve”.
         elif row["status"] != "approved" or row["decision"] != "approve":
             # Save 409 and “Access request is not approved for execution.” as failure.
@@ -923,36 +1094,10 @@ def execute_approved_access_request(
             # Use this path when none of the preceding conditions matched.
             else:
                 # Save “expires_at” in one result row from the result of running “SELECT now() + interval '8 hours' AS expires_at” as expiry.
-                expiry = connection.execute(
-                    # Read matching data from the database.
-                    "SELECT now() + interval '8 hours' AS expires_at"
-                # Read the expiry timestamp from the row returned by PostgreSQL. The application uses the
-                # database clock to decide how long the approval remains valid.
-                ).fetchone()["expires_at"]
-                # Run a database insert involving document user grants.
-                connection.execute(
-                    # Add a row to the document_user_grants table. The driver receives the values for the
-                    # placeholders separately from the query text.
-                    """INSERT INTO document_user_grants (
-                           grant_id, document_id, user_id, source_request_id,
-                           granted_by_user_id, expires_at
-                       ) VALUES (%s, %s, %s, %s, %s, %s)""",
-                    # Use a group of 6 items in the operation started above.
-                    (uuid4(), row["document_id"], user["user_id_value"], request_id, row["approver_user_id"], expiry),
+                expiry = _grant_document_access(
+                    connection, request_id, row["document_id"], user["user_id_value"],
+                    row["approver_user_id"], user["user_id_value"],
                 )
-                # Run a database insert involving action executions.
-                connection.execute(
-                    # Add a row to the action_executions table. The driver receives the values for the
-                    # placeholders separately from the query text.
-                    """INSERT INTO action_executions (
-                           execution_id, request_id, executor_user_id, approver_user_id
-                       ) VALUES (%s, %s, %s, %s)""",
-                    # Use a group of 4 items in the operation started above.
-                    (uuid4(), request_id, user["user_id_value"], row["approver_user_id"]),
-                )
-                # Run “UPDATE access_requests SET status = 'executed' WHERE request_id = %s”.
-                connection.execute("UPDATE access_requests SET status = 'executed' WHERE request_id = %s", (request_id,))
-                # Run audit using connection.
                 _audit(connection, request, user, operation="access.execute", outcome="success", request_id=request_id)
     # Continue here if failure.
     if failure:

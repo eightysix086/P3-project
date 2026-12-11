@@ -208,6 +208,29 @@ def test_browser_demo_login_cards_show_group_members_in_requested_order(browser:
     page.close()
 
 
+# Sign out and confirm that the next user can sign in without refreshing the page.
+def test_browser_can_switch_accounts_after_logout(browser: Browser, app_url: str, make_user):
+    # Give the two accounts distinct roles so the screen can show which one is signed in.
+    employee = make_user("employee")
+    administrator = make_user("administrator")
+    # Use one browser page so the test exercises the same session and screen as a real account switch.
+    page = browser.new_page()
+    try:
+        _sign_in(page, app_url, employee)
+        page.get_by_role("button", name="Log out").click()
+        # A successful sign-out immediately removes the old workspace and shows the login form.
+        expect(page.get_by_role("button", name="Sign in")).to_be_visible()
+        expect(page.locator("#app-shell")).to_be_hidden()
+        # Submit the next account on that same page using the fresh sign-in session.
+        page.get_by_label("Account name").fill(administrator["identity_subject"])
+        page.get_by_label("Password").fill(administrator["password"])
+        page.get_by_role("button", name="Sign in").click()
+        expect(page.get_by_role("heading", name="How can I help?")).to_be_visible()
+        expect(page.locator("#user-role")).to_have_text("Administrator")
+    finally:
+        page.close()
+
+
 # Check that browser selecting Google doc by title adds it to p3.
 def test_browser_selecting_google_doc_by_title_adds_it_to_p3(
     # Accept browser as browser.
@@ -578,47 +601,27 @@ def test_browser_chat_history_can_switch_create_and_delete(browser: Browser, app
 
 
 # Submit as an employee and review as an administrator in fresh sessions.
-def test_browser_assistant_meeting_ticket_review(browser: Browser, app_url: str, make_user):
-    """Submit as an employee and review as an administrator in fresh sessions."""
-    # Save make user using “employee” as employee.
+def test_browser_support_action_ticket_is_visible_and_owner_confirmed(browser, app_url, make_user):
     employee = make_user("employee")
-    # Save make user using “administrator” as bob.
     bob = make_user("administrator")
-    # Open or temporarily use new context on browser as employee context and new context on browser as bob context for the indented steps, then clean up on exit.
     with browser.new_context() as employee_context, browser.new_context() as bob_context:
-        # Save new page on employee context as employee page.
-        employee_page = employee_context.new_page()
-        # Run sign in using employee page.
-        _sign_in(employee_page, app_url, employee)
-        # Run fill using “Create a meeting ticket about onboarding on Tuesday.”.
-        employee_page.locator("#assistant-prompt").fill("Create a meeting ticket about onboarding on Tuesday.")
-        # Run click.
-        employee_page.get_by_role("button", name="Send message").click()
-        # Run to have value using “onboarding on Tuesday”.
-        expect(employee_page.get_by_label("Ticket subject")).to_have_value("onboarding on Tuesday")
-        # Run click.
-        employee_page.get_by_role("button", name="Submit ticket").click()
-        # Run click.
-        employee_page.get_by_role("link", name="View tickets").click()
-        # Run click.
-        employee_page.locator("#ticket-list").get_by_role("button", name="onboarding on Tuesday", exact=False).click()
-        # Run to contain text using “Pending review”.
-        expect(employee_page.locator("#ticket-meta")).to_contain_text("Pending review")
-        # Run to have count using 0.
-        expect(employee_page.get_by_role("button", name="Approve request")).to_have_count(0)
-
-        # Save new page on bob context as bob page.
+        page = employee_context.new_page()
+        _sign_in(page, app_url, employee)
+        page.locator("#assistant-prompt").fill("Create a support ticket about onboarding on Tuesday.")
+        page.get_by_role("button", name="Send message").click()
+        expect(page.locator("#assistant-transcript .calendar-request-card")).to_contain_text("Pending approval")
+        page.get_by_role("link", name="Tickets", exact=True).click()
+        card = page.locator("#action-ticket-list article").filter(has_text="onboarding")
+        card.get_by_role("button", name="Approve & execute").click()
+        expect(card).to_contain_text("Executed")
+        page.get_by_role("link", name="Support tickets", exact=True).click()
+        expect(page.locator("#ticket-list")).to_contain_text("onboarding")
         bob_page = bob_context.new_page()
-        # Run sign in using bob page.
         _sign_in(bob_page, app_url, bob)
-        # Run click.
         bob_page.get_by_role("link", name="Tickets", exact=True).click()
-        # Run click.
-        bob_page.locator("#ticket-list").get_by_role("button", name="onboarding on Tuesday", exact=False).click()
-        # Run click.
-        bob_page.get_by_role("button", name="Approve request").click()
-        # Run to contain text using “approved”.
-        expect(bob_page.locator("#ticket-meta")).to_contain_text("approved")
+        expect(bob_page.locator("#action-ticket-list")).to_contain_text("No action tickets yet.")
+        bob_page.get_by_role("link", name="Support tickets", exact=True).click()
+        expect(bob_page.locator("#ticket-list")).to_contain_text("onboarding")
 
 
 # Exercise the real routes and browser with only Google's HTTP calls mocked.
@@ -705,218 +708,65 @@ def test_browser_admin_meeting_is_created_in_google_and_displayed_in_p3(browser,
         send(f"{date_text} at 15 o'clock to 16 clock")
         # Run to be visible.
         expect(page.get_by_text("What would you like to name this meeting?", exact=False)).to_be_visible()
-        # Send using “test123”.
         send("test123")
-        # Save last from get by role using “button” on page as confirm.
-        confirm = page.get_by_role("button", name="Confirm and add to Google Calendar").last
-        # Run to be visible.
-        expect(confirm).to_be_visible()
-        # Send using “yes”.
-        send("yes")
-        # Run to have count using 2.
-        expect(page.get_by_text("Review the meeting and confirm to add it to Google Calendar.")).to_have_count(2)
-        # Run to have count using 1.
-        expect(page.get_by_role("button", name="Confirm and add to Google Calendar")).to_have_count(1)
-        # Run to be visible.
-        expect(confirm).to_be_visible()
-        # Run reload.
+        expect(page.locator("#assistant-transcript .calendar-request-card").last).to_contain_text("Pending approval")
         page.reload()
-        # Run to be visible.
-        expect(confirm).to_be_visible()
-        # Run to be visible.
-        expect(page.get_by_text("Calendar: your connected primary Google Calendar").last).to_be_visible()
-        # Fail this check unless the opposite of created.
+        card = page.locator("#assistant-transcript .calendar-request-card").last
+        expect(card).to_contain_text("test123")
         assert not created
-        # Run click.
-        confirm.click()
-        # Run to be visible.
-        expect(page.get_by_text("Created in Google Calendar.", exact=True)).to_be_visible()
-        # Run to have attribute using “href”.
-        expect(page.get_by_role("link", name="Open in Google Calendar")).to_have_attribute("href", created[0]["htmlLink"])
-        # Run click.
-        page.get_by_role("link", name="View in Company X Calendar").click()
-        # Run to contain text using “test123”.
-        expect(page.locator("#calendar-event-list")).to_contain_text("test123")
-        # Run click.
+        card.get_by_role("button", name="Approve & execute").click()
+        expect(card).to_contain_text("Executed")
+        assert len(created) == 1
+        page.get_by_role("link", name="Tickets", exact=True).click()
+        expect(page.locator("#action-ticket-list")).to_contain_text("Executed")
         page.get_by_role("link", name="Assistant", exact=True).click()
-        # Send using “Create a 30-minute meeting tomorrow at 14:00 called P3 Cancellation …”.
         send("Create a 30-minute meeting tomorrow at 14:00 called P3 Cancellation Check.")
-        # Save filter using has text set to “P3 Cancellation Check” on locator using “.assistant-calendar-draft” on page as card.
-        card = page.locator(".assistant-calendar-draft").filter(has_text="P3 Cancellation Check")
-        # Run click.
-        card.get_by_role("button", name="Cancel draft").click()
-        # Run to contain text using “This meeting draft was cancelled.”.
-        expect(card).to_contain_text("This meeting draft was cancelled.")
-        # Run reload.
+        card = page.locator("#assistant-transcript .calendar-request-card").filter(has_text="P3 Cancellation Check")
+        card.get_by_role("button", name="Decline", exact=True).click()
+        expect(card).to_contain_text("Declined")
         page.reload()
-        # Run to contain text using “This meeting draft was cancelled.”.
-        expect(card).to_contain_text("This meeting draft was cancelled.")
-        # Run to have count using 0.
-        expect(card.get_by_role("button", name="Confirm and add to Google Calendar")).to_have_count(0)
-        # Fail this check unless the length of created equals 1.
+        expect(card).to_contain_text("Declined")
         assert len(created) == 1
 
 
 
+
 # Check that browser access request approval and execution flow.
-def test_browser_access_request_approval_and_execution_flow(
-    # Accept browser as browser.
-    browser: Browser, app_url: str, make_user, db
-):
-    # Save make user using “employee” as employee.
+def test_browser_access_request_approval_and_execution_flow(browser, app_url, make_user, db):
     employee = make_user("employee")
-    # Save make user using “human_approver” as approver.
     approver = make_user("human_approver")
-    # Save “document_id” in one result row from the result of running “SELECT document_id FROM documents WHERE slug = 'synthetic-leadership…” as document ID.
-    document_id = db["connection"].execute(
-        # Read matching data from the documents table. The WHERE conditions decide which rows qualify.
-        "SELECT document_id FROM documents WHERE slug = 'synthetic-leadership-brief'"
-    # Use “document_id” in the operation started above.
-    ).fetchone()["document_id"]
+    with browser.new_context() as employee_context, browser.new_context() as approver_context:
+        employee_page = employee_context.new_page()
+        _sign_in(employee_page, app_url, employee)
+        employee_page.get_by_role("link", name="Access requests").click()
+        expect(employee_page.locator("#document-review-section")).to_be_hidden()
+        employee_page.get_by_label("Requested document").select_option(label="Synthetic Demo: Leadership Brief")
+        employee_page.get_by_label("Reason for requesting access").fill("Needed for the synthetic project review exercise.")
+        with employee_page.expect_response(
+            lambda response: response.url.endswith("/access-requests") and response.request.method == "POST"
+        ) as submitted:
+            employee_page.get_by_role("button", name="Submit request").click()
+        request_id = submitted.value.json()["request_id"]
+        expect(employee_page.locator("#own-access-requests")).to_contain_text(request_id)
 
-    # Save new context on browser as employee context.
-    employee_context = browser.new_context()
-    # Save new page on employee context as employee page.
-    employee_page = employee_context.new_page()
-    # Run sign in using employee page.
-    _sign_in(employee_page, app_url, employee)
-    # Fail this check unless is disabled on locator using “#assistant-send” on employee page.
-    assert employee_page.locator("#assistant-send").is_disabled()
-    # Fail this check unless “Assistant offline” appears in inner text on locator using “#assistant-connection-state” on employee page.
-    assert "Assistant offline" in employee_page.locator("#assistant-connection-state").inner_text()
-    # Fail this check unless is visible on locator using “[data-page-link="requests"]” on employee page.
-    assert employee_page.locator('[data-page-link="requests"]').is_visible()
-    # Fail this check unless is hidden on locator using “[data-page-link="approvals"]” on employee page.
-    assert employee_page.locator('[data-page-link="approvals"]').is_hidden()
-
-    # Run evaluate.
-    employee_page.locator('[data-page-link="approvals"]').evaluate(
-        # Use “element => element.setAttribute('href', '#approvals')” in the operation started above.
-        "element => element.setAttribute('href', '#approvals')"
-    )
-    # Run goto using text combining “/#approvals” with app URL.
-    employee_page.goto(f"{app_url}/#approvals")
-    # Run wait for url using “**/#assistant”.
-    employee_page.wait_for_url("**/#assistant")
-
-    # Run click.
-    employee_page.locator('[data-page-link="requests"]').click()
-    # Run fill using document ID as text.
-    employee_page.get_by_label("Synthetic document ID").fill(str(document_id))
-    # Run fill.
-    employee_page.get_by_label("Business justification").fill(
-        # Use “Needed for the synthetic project review exercise.” in the operation started above.
-        "Needed for the synthetic project review exercise."
-    )
-    # Open or temporarily use expect response using a short operation that gives endswith using “/access-requests” on URL from response and method from request from response equals “POST” on employee page as request response for the indented steps, then clean up on exit.
-    with employee_page.expect_response(
-        # Accept response.
-        lambda response: response.url.endswith("/access-requests")
-        # Include this condition in the check above.
-        and response.request.method == "POST"
-    # Use request response in the operation started above.
-    ) as request_response:
-        # Run click.
-        employee_page.get_by_role("button", name="Submit request").click()
-    # Save JSON on value from request response as request payload.
-    request_payload = request_response.value.json()
-    # Save “request_id” in request payload as request ID.
-    request_id = request_payload["request_id"]
-    # Fail this check unless “status” in request payload equals “pending”.
-    assert request_payload["status"] == "pending"
-    # Run wait for.
-    employee_page.locator("#own-access-requests").get_by_text(request_id).wait_for()
-
-    # Save new context on browser as approver context.
-    approver_context = browser.new_context()
-    # Save new page on approver context as approver page.
-    approver_page = approver_context.new_page()
-    # Run sign in using approver page.
-    _sign_in(approver_page, app_url, approver)
-    # Fail this check unless is visible on locator using “[data-page-link="approvals"]” on approver page.
-    assert approver_page.locator('[data-page-link="approvals"]').is_visible()
-    # Fail this check unless is visible on locator using “[data-page-link="audit"]” on approver page.
-    assert approver_page.locator('[data-page-link="audit"]').is_visible()
-    # Run click.
-    approver_page.locator('[data-page-link="approvals"]').click()
-    # Save filter using has text set to “Needed for the synthetic project review exercise.” on locator using “#approval-queue li” on approver page as queue item.
-    queue_item = approver_page.locator("#approval-queue li").filter(
-        # Give this call “Needed for the synthetic project review exercise.” for has text.
-        has_text="Needed for the synthetic project review exercise."
-    )
-    # Run wait for.
-    queue_item.wait_for(state="visible")
-    # Fail this check unless “Synthetic Demo: Leadership Brief” appears in inner text on queue item.
-    assert "Synthetic Demo: Leadership Brief" in queue_item.inner_text()
-    # Fail this check unless “Needed for the synthetic project review exercise.” appears in inner text on queue item.
-    assert "Needed for the synthetic project review exercise." in queue_item.inner_text()
-    # Open or temporarily use expect response using a short operation that gives endswith using text combining “/admin/approvals/” with request ID on URL from response on approver page as decision response for the indented steps, then clean up on exit.
-    with approver_page.expect_response(
-        # Accept response.
-        lambda response: response.url.endswith(f"/admin/approvals/{request_id}/decision")
-    # Use decision response in the operation started above.
-    ) as decision_response:
-        # Run click.
-        queue_item.get_by_role("button", name="Approve").click()
-    # Fail this check unless status from value from decision response equals 200.
-    assert decision_response.value.status == 200
-    # Run wait for.
-    approver_page.locator("#approval-queue li").wait_for(state="detached")
-
-    # Run reload.
-    employee_page.reload(wait_until="domcontentloaded")
-    # Save filter using has text set to request ID on locator using “#own-access-requests li” on employee page as approved request.
-    approved_request = employee_page.locator("#own-access-requests li").filter(
-        # Give this call request ID for has text.
-        has_text=request_id
-    )
-    # Save get by role using “button” on approved request as approved button.
-    approved_button = approved_request.get_by_role(
-        # Give this call “Execute approved access” for name.
-        "button", name="Execute approved access"
-    )
-    # Run wait for.
-    approved_button.wait_for(state="visible")
-    # Open or temporarily use expect response using a short operation that gives endswith using text combining “/access-requests/” with request ID on URL from response on employee page as execute response for the indented steps, then clean up on exit.
-    with employee_page.expect_response(
-        # Accept response.
-        lambda response: response.url.endswith(f"/access-requests/{request_id}/execute")
-    # Use execute response in the operation started above.
-    ) as execute_response:
-        # Run click.
-        approved_button.click()
-    # Fail this check unless status from value from execute response equals 200.
-    assert execute_response.value.status == 200
-    # Run wait for.
-    employee_page.locator("#own-access-requests").get_by_text("executed").wait_for()
-
-    # Run click.
-    employee_page.locator('[data-page-link="documents"]').click()
-    # Run wait for.
-    employee_page.locator("#document-list").get_by_text(
-        # Use “Synthetic Demo: Leadership Brief” in the operation started above.
-        "Synthetic Demo: Leadership Brief"
-    # Give this call “visible” for state.
-    ).wait_for(state="visible")
-    # Run click.
-    approver_page.locator('[data-page-link="audit"]').click()
-    # Run fill.
-    approver_page.get_by_label("Correlation ID (optional)").fill(
-        # Use “x-correlation-id” in headers from value from request response in the operation started above.
-        request_response.value.headers["x-correlation-id"]
-    )
-    # Run click.
-    approver_page.get_by_role("button", name="Load events").click()
-    # Run wait for.
-    approver_page.locator("#audit-events").get_by_text("access.request").first.wait_for()
-
-    # Close employee context.
-    employee_context.close()
-    # Close approver context.
-    approver_context.close()
+        approver_page = approver_context.new_page()
+        _sign_in(approver_page, app_url, approver)
+        approver_page.get_by_role("link", name="Access requests").click()
+        card = approver_page.locator("#approval-queue article").filter(has_text=request_id)
+        expect(card).to_contain_text("Synthetic Demo: Leadership Brief")
+        card.get_by_role("button", name="Grant access").click()
+        expect(card).to_contain_text("Access granted")
+        employee_page.reload()
+        expect(employee_page.locator("#own-access-requests")).to_contain_text("Access granted")
+        employee_page.get_by_role("link", name="Documents", exact=True).click()
+        expect(employee_page.locator("#document-list")).to_contain_text("Synthetic Demo: Leadership Brief")
+        approver_page.get_by_role("link", name="Security audit").click()
+        approver_page.get_by_label("Correlation ID (optional)").fill(submitted.value.headers["x-correlation-id"])
+        approver_page.get_by_role("button", name="Load events").click()
+        expect(approver_page.locator("#audit-events")).to_contain_text("access.request")
 
 
-# Check that browser renders document content as text.
+
 def test_browser_renders_document_content_as_text(
     # Accept browser as browser.
     browser: Browser, app_url: str, make_user, db

@@ -34,7 +34,13 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 # Use the listed helpers from the project’s audit file.
 from app.audit import AuditOperation, AuditOutcome, AuditReason, AuditTargetType, append_retrieval_event
 # Use create access request for user from the project’s access requests file.
-from app.access_requests import create_access_request_for_user
+from app.access_requests import access_request_catalogue, create_access_request_for_user
+from app.action_tickets import authorize_action, prepare_action_ticket
+from app.assistant_company_documents import answer_company_documents, document_intent, named_company_google_files
+from app.assistant_language import (
+    _DRIVE_SCOPE, answer_from_evidence, authoring_intent, collect_document_evidence,
+    generate_draft, wants_company_evidence, wants_overview,
+)
 # Use the listed helpers from the project’s assistant provider file.
 from app.assistant_provider import (
     # Bring in assistant provider.
@@ -53,7 +59,7 @@ from app.auth import CurrentUser, require_csrf
 # Use database session from the project’s database file.
 from app.database import database_session
 # Use the listed helpers from the project’s policy file.
-from app.policy import ACCESS_REQUEST_CREATE, DOCUMENT_CREATE, DOCUMENT_READ_ROLE, TICKET_CREATE_OWN, require_permission
+from app.policy import ACCESS_REQUEST_CREATE, DOCUMENT_READ_ROLE, require_permission
 # Use allow assistant turn from the project’s rate limit file.
 from app.rate_limit import allow_assistant_turn
 # Use get document for user, get ticket for user, search documents for user, search tickets for user from the project’s retrieval file.
@@ -82,7 +88,6 @@ from app.google import (
     # Bring in search selected Google docs for user.
     search_selected_google_docs_for_user,
     # Bring in store calendar event drafts.
-    store_calendar_event_drafts,
     # Bring in matching selected drive titles.
     matching_selected_drive_titles,
 )
@@ -156,8 +161,8 @@ _TICKET_REQUEST = re.compile(
 # Save compile using request prefix plus “(?:create|draft|write|make)\s+(?:me\s+)?(?:an?\s+)?(?:(?:internal|co…”, i from re combined with s from re on re as document request.
 _DOCUMENT_REQUEST = re.compile(
     # Use request prefix plus “(?:create|draft|write|make)\s+(?:me\s+)?(?:an?\s+)?(?:(?:internal|co…” in the operation started above.
-    _REQUEST_PREFIX + r"(?:create|draft|write|make)\s+(?:me\s+)?(?:an?\s+)?"
-    r"(?:(?:internal|company)\s+)?(?:document|doc)\s+(?:called|titled|named)\s+(.+)$",
+    _REQUEST_PREFIX + r"(?:create|crate|draft|write(?: and save)?|make)\s+(?:me\s+)?(?:an?\s+)?"
+    r"(?:(?:internal|company|google)\s+)?(?:document|doc)\s+(?:called|titled|named)\s+(.+)$",
     # Use i from re combined with s from re in the operation started above.
     re.I | re.S,
 )
@@ -196,7 +201,8 @@ _LIBRARY_TOPIC_SEARCH = re.compile(
 # Save compile using request prefix plus “(?:create|make|schedule|set\s+up|arrange|book|add)\s+(?:us\s+|me\s+)…”, ignorecase from re on re as schedule request.
 _SCHEDULE_REQUEST = re.compile(
     # Use request prefix plus “(?:create|make|schedule|set\s+up|arrange|book|add)\s+(?:us\s+|me\s+)…” in the operation started above.
-    _REQUEST_PREFIX + r"(?:create|make|schedule|set\s+up|arrange|book|add)\s+(?:us\s+|me\s+)?"
+    _REQUEST_PREFIX + r"(?:(?:request|ask for)\s+(?:administrator\s+)?approval\s+to\s+)?"
+    r"(?:create|crate|creat|make|schedule|set\s+up|arrange|book|add)\s+(?:us\s+|me\s+)?"
     r"(?:an?\s+)?(?:(?!ticket\b)[\w-]+\s+){0,3}(?:meeting|event)\b",
     # Use ignorecase from re in the operation started above.
     re.IGNORECASE,
@@ -205,10 +211,14 @@ _SCHEDULE_REQUEST = re.compile(
 _EVENT_WINDOW = re.compile(
     # Use “\b(?:on\s+)?(?:(?P<iso>\d{4}-\d{2}-\d{2})|(?P<day>\d{1,2})(?:st|nd|r…” in the operation started above.
     r"\b(?:on\s+)?(?:(?P<iso>\d{4}-\d{2}-\d{2})|"
-    r"(?P<day>\d{1,2})(?:st|nd|rd|th)?\s+(?P<month>[A-Za-z]+)(?:\s+(?P<year>\d{4}))?)\s+"
+    r"(?:(?P<day>\d{1,2})(?:st|nd|rd|th)?\s+(?P<month>[A-Za-z]+)|"
+    r"(?P<month_first>[A-Za-z]+)\s+(?P<day_last>\d{1,2})(?:st|nd|rd|th)?)"
+    r"(?:,?\s+(?P<year>\d{4}))?)\s+"
     r"(?:at|from)\s+(?P<start>\d{1,2}(?::\d{2})?)(?:\s+(?:o['’])?clock)?\s*(?:[-–—]|\bto\b)\s*"
     r"(?P<end>\d{1,2}(?::\d{2})?)(?:\s+(?:o['’])?clock)?"
-    r"(?:\s+(?:on|in)\s+(?:my\s+)?(?:Google\s+)?Calendar)?[.?!\s]*$",
+    r"(?:\s+(?:on|in)\s+(?:my\s+)?(?:Google\s+)?Calendar)?"
+    r"(?:\s*,?\s*(?:and\s+)?(?:name it|call it|title it|named|called|titled)\s+"
+    r"(?P<title>[^\r\n]+?))?[.?!\s]*$",
     # Use ignorecase from re in the operation started above.
     re.IGNORECASE,
 )
@@ -227,6 +237,11 @@ _CALENDAR_ASK_TIME = "Tell me the date and start and end times for the meeting s
 _CALENDAR_ASK_TITLE = "What would you like to name this meeting? Say “use Meeting” to keep the default title."
 # Save “Review the meeting and confirm to add it to Google Calendar.” as calendar review.
 _CALENDAR_REVIEW = "Review the meeting and confirm to add it to Google Calendar."
+_ACTION_PENDING = "Review the action ticket below, then choose Approve & execute or Decline."
+_CALENDAR_CHANGE = re.compile(
+    _REQUEST_PREFIX + r"(?:move|reschedule|change|update|edit|cancel|delete|remove)\b"
+    r".*?\b(?:meeting|event|appointment|calendar)\b", re.I,
+)
 # Save calendar ask title and “Could you also tell me what you'd like to name this meeting?” as calendar title prompts.
 _CALENDAR_TITLE_PROMPTS = {
     # Use calendar ask title in the operation started above.
@@ -1091,9 +1106,11 @@ def _tools_for_message(message: str, user: dict[str, Any]) -> list[dict[str, Any
         # Continue here if Google calendar enabled and search using message on Google calendar intent.
         if google_calendar_enabled and _GOOGLE_CALENDAR_INTENT.search(message):
             # Append Google calendar draft tool to tools.
-            tools.append(GOOGLE_CALENDAR_DRAFT_TOOL)
-            # Append Google calendar tool to tools.
-            tools.append(GOOGLE_CALENDAR_TOOL)
+            # Read requests cannot offer the model a write proposal.
+            if _SCHEDULE_REQUEST.match(message):
+                tools.append(GOOGLE_CALENDAR_DRAFT_TOOL)
+            else:
+                tools.append(GOOGLE_CALENDAR_TOOL)
     # Return tools to the caller.
     return tools
 
@@ -1535,62 +1552,7 @@ def _execute_tool(
             }
         # If the previous checks failed, try this case when name from call equals “draft_google_calendar_event”.
         elif call.name == "draft_google_calendar_event":
-            # Start a list named conflicts.
-            conflicts: list[dict[str, str]] = []
-            # Mark conflict check available as true for the checks that follow.
-            conflict_check_available = True
-            # Try the indented steps so the error handling below can respond if something fails.
-            try:
-                # Save read calendar events for user using “user_id_value” in user, “start” in arguments, “end” in arguments as existing.
-                existing = read_calendar_events_for_user(
-                    # Use “user_id_value” in user in the operation started above.
-                    user["user_id_value"],
-                    # Use “start” in arguments in the operation started above.
-                    arguments["start"],
-                    # Use “end” in arguments in the operation started above.
-                    arguments["end"],
-                    # Give this call 50 for event limit.
-                    event_limit=50,
-                )
-            # An earlier check already decided what HTTP response to send. Keep that status and message
-            # when passing the error upward.
-            except HTTPException:
-                # Start a list named existing.
-                existing = []
-                # Mark conflict check available as false for the checks that follow.
-                conflict_check_available = False
-            # Repeat these steps for each event in existing.
-            for event in existing:
-                # Try the indented steps so the error handling below can respond if something fails.
-                try:
-                    # Save fromisoformat using replace using “Z”, “+00:00” on “start” in event as text on datetime as event start.
-                    event_start = datetime.fromisoformat(str(event["start"]).replace("Z", "+00:00"))
-                    # Save fromisoformat using replace using “Z”, “+00:00” on “end” in event as text on datetime as event end.
-                    event_end = datetime.fromisoformat(str(event["end"]).replace("Z", "+00:00"))
-                    # Continue here if tzinfo from event start is no value.
-                    if event_start.tzinfo is None:
-                        # Save replace using tzinfo set to utc from timezone on event start as event start.
-                        event_start = event_start.replace(tzinfo=timezone.utc)
-                    # Continue here if tzinfo from event end is no value.
-                    if event_end.tzinfo is None:
-                        # Save replace using tzinfo set to utc from timezone on event end as event end.
-                        event_end = event_end.replace(tzinfo=timezone.utc)
-                    # Continue here if event start is less than “end” in arguments and event end is greater than “start” in arguments.
-                    if event_start < arguments["end"] and event_end > arguments["start"]:
-                        # Append a record with “summary”, “start”, “end” to conflicts.
-                        conflicts.append({
-                            # Put the part of “summary” from event, using “(No title)” when it is missing as text from the beginning up to 200 in the “summary” field.
-                            "summary": str(event.get("summary", "(No title)"))[:200],
-                            # Put “start” in event as text in the “start” field.
-                            "start": str(event["start"]),
-                            # Put “end” in event as text in the “end” field.
-                            "end": str(event["end"]),
-                        })
-                # Use this recovery path if key error and type error and value error occurs.
-                except (KeyError, TypeError, ValueError):
-                    # Skip the rest of these steps and go to the next item.
-                    continue
-            # Save a record with “draft”, “result_count” as result.
+            # The proposal contains only local, unexecuted parameters.
             result = {
                 # Put a record with “draft_id”, “summary”, “start”, “end” and more fields in the “draft” field.
                 "draft": {
@@ -1607,9 +1569,9 @@ def _execute_tool(
                     # Put “attendees” in arguments in the “attendees” field.
                     "attendees": arguments["attendees"],
                     # Put the part of conflicts from the beginning up to 5 in the “conflicts” field.
-                    "conflicts": conflicts[:5],
+                    "conflicts": [],
                     # Put conflict check available in the “conflict_check_available” field.
-                    "conflict_check_available": conflict_check_available,
+                    "conflict_check_available": False,
                 },
                 # Put 0 in the “result_count” field.
                 "result_count": 0,
@@ -1740,11 +1702,11 @@ def _meeting_title(text: str) -> str:
     # Return the part of sub using “^(?:(?:for (?:me|us))\s*|(?:about|called|titled)\s+)+”, empty text, details on re with surrounding spaces removed from the beginning up to 200 to the caller.
     return re.sub(
         # Use “^(?:(?:for (?:me|us))\s*|(?:about|called|titled)\s+)+” in the operation started above.
-        r"^(?:(?:for (?:me|us))\s*|(?:about|called|titled)\s+)+",
+        r"^(?:(?:for (?:me|us))\s*|(?:about|called|titled|named)\s+)+",
         # Give this call i from re for flags.
         "", details, flags=re.I,
     # Use the value shown here in the operation started above.
-    ).strip()[:200]
+    ).strip().strip("\"'“”‘’").strip()[:200]
 
 
 # Accept a short label while leaving new questions and commands alone.
@@ -1806,7 +1768,9 @@ def _calendar_follow_up(
             # Save search using text, end on command on event window as window.
             window = _EVENT_WINDOW.search(text, command.end())
             # Save meeting title using the part of text from end on command up to start on window when window, otherwise no value as title.
-            title = _meeting_title(text[command.end():window.start() if window else None])
+            title = _meeting_title(
+                (window["title"] if window else None) or text[command.end():window.start() if window else None]
+            )
         # If the previous checks failed, try this case when date reply and active or next answer appears in calendar title prompts.
         elif date_reply and (active or next_answer in _CALENDAR_TITLE_PROMPTS):
             # Save yes and date reply as active and window.
@@ -1827,7 +1791,7 @@ def _calendar_follow_up(
     # Continue here if fullmatch using message on event window while saving it as date reply.
     if date_reply := _EVENT_WINDOW.fullmatch(message):
         # Return date reply and title to the caller.
-        return date_reply, title
+        return date_reply, _meeting_title(date_reply["title"] or title)
     # Continue here if fullmatch using message on calendar continue.
     if _CALENDAR_CONTINUE.fullmatch(message):
         # Return window and title or “Meeting” to the caller.
@@ -1850,13 +1814,13 @@ def _event_window(match: re.Match[str], now: datetime) -> tuple[datetime, dateti
     # Use this path when none of the preceding conditions matched.
     else:
         # Save “month” in match prepared for case-insensitive comparison from month numbers if present as month.
-        month = _MONTH_NUMBERS.get(match["month"].casefold())
+        month = _MONTH_NUMBERS.get((match["month"] or match["month_first"]).casefold())
         # Continue here if month is no value.
         if month is None:
             # Stop this path by raising value error using “unrecognized month”.
             raise ValueError("unrecognized month")
         # Save date on a date and time using “year” in match or year from now as a whole number, month, “day” in match as a whole number as day.
-        day = datetime(int(match["year"] or now.year), month, int(match["day"])).date()
+        day = datetime(int(match["year"] or now.year), month, int(match["day"] or match["day_last"])).date()
         # Continue here if “year” in match is no value and day is less than date on now.
         if match["year"] is None and day < now.date():
             # Save replace using year set to year from day plus 1 on day as day.
@@ -1900,7 +1864,7 @@ def run_assistant_turn(
     # Accept message as str.
     message: str,
     # Accept provider as assistant provider.
-    provider: AssistantProvider,
+    provider: AssistantProvider | None,
     # Accept context Google doc IDs as str in list combined with no value.
     context_google_doc_ids: list[str] | None = None,
     # Accept history as str and any in dict in list combined with no value.
@@ -2025,7 +1989,9 @@ def run_assistant_turn(
             # Save search using message, end on scheduling on event window as window.
             window = _EVENT_WINDOW.search(message, scheduling.end())
             # Save meeting title using the part of message from end on scheduling up to start on window when window, otherwise no value as title.
-            title = _meeting_title(message[scheduling.end():window.start() if window else None])
+            title = _meeting_title(
+                (window["title"] if window else None) or message[scheduling.end():window.start() if window else None]
+            )
             # Continue here if window is no value and the opposite of title and the opposite of allowed attendees.
             if window is None and not title and not allowed_attendees:
                 # Return a group of 5 items to the caller.
@@ -2069,7 +2035,6 @@ def run_assistant_turn(
                     draft["draft_id"] = str(uuid5(conversation_id, key))
                 # Return a group of 5 items to the caller.
                 return _CALENDAR_REVIEW, [], 0, [], [draft]
-        # Save text combining “Current local date and time:” with message, isoformat on local now, key from tzinfo from local now as “content” in current user item.
         current_user_item["content"] = (
             # Use text combining “Current local date and time:” with message, isoformat on local now, key from tzinfo from local now in the operation started above.
             f"{message}\n\n"
@@ -2283,7 +2248,10 @@ def run_assistant_turn(
         allowed_tool_names = set()
 
     # Save whether search using message on Google calendar intent counts as true and the opposite of company library as calendar requested.
-    calendar_requested = bool(_GOOGLE_CALENDAR_INTENT.search(message)) and not company_library
+    calendar_requested = (
+        not scheduling and not follow_up and not company_library
+        and bool(_GOOGLE_CALENDAR_INTENT.search(message))
+    )
     # Continue here if calendar requested and calendar enabled.
     if calendar_requested and calendar_enabled:
         # Try the indented steps so the error handling below can respond if something fails.
@@ -2373,6 +2341,9 @@ def run_assistant_turn(
 
     # Repeat the model request for at most the allowed number of rounds. A round can end with an answer or
     # with tool requests whose results will be included in the next round.
+    if provider is None:
+        raise AssistantFailure("assistant_disabled" if not live_provider_enabled() else "provider_error")
+
     for round_index in range(MAX_TOOL_ROUNDS):
         # Estimate the size of the next provider request, including the messages and tool descriptions.
         # This value contributes to the total input allowed during the turn.
@@ -2700,6 +2671,10 @@ def _document_draft(message: str) -> dict[str, str] | None:
         # Save item at position 0 in split using title on document purpose (counting from zero) as title.
         title = _DOCUMENT_PURPOSE.split(title, maxsplit=1)[0]
     # Save title with surrounding spaces removed as title.
+    title = re.sub(
+        r"\s+(?:in|to) (?:my |the )?(?:google drive|my drive|(?:company x |internal )library)[.!?]*$",
+        "", title, flags=re.I,
+    )
     title = title.strip(" .!?\"“”")
     # Continue here if the check for title fails.
     if not title:
@@ -2714,6 +2689,27 @@ def _document_draft(message: str) -> dict[str, str] | None:
         # Put item at position 0 in content (counting from zero) with surrounding spaces removed when content, otherwise empty text in the “body” field.
         "body": content[0].strip() if content else "",
     }
+
+
+def _finish_language_turn(
+    request: Request, user: dict[str, Any], message: str, conversation_id: UUID, answer: str,
+    *, sources: list[dict[str, Any]] | None = None, google_binding: str | None = None,
+    action_ticket: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    visible_sources = [{key: value for key, value in source.items() if key != "connection_binding"}
+                       for source in sources or []]
+    stored_sources = [
+        {**source, "connection_binding": google_binding}
+        if source["type"] == "google_document" else source
+        for source in sources or []
+    ]
+    persist_assistant_turn(
+        request, user, conversation_id, message, answer, stored_sources,
+        action_ticket_ids=[UUID(action_ticket["ticket_id"])] if action_ticket else [],
+    )
+    _record_event(request, user, operation="assistant.request", outcome="success", result_count=len(visible_sources))
+    return {"conversation_id": str(conversation_id), "answer": answer, "sources": visible_sources,
+            "result_count": len(visible_sources), "action_tickets": [action_ticket] if action_ticket else []}
 
 
 # Connect POST /assistant/ask to the handler below. POST is the HTTP method the client uses here to submit
@@ -2816,6 +2812,20 @@ def ask_assistant(
         )
 
     # Continue here if fullmatch using message from payload on open ticket list.
+    unsupported_write = re.match(
+        _REQUEST_PREFIX + r"(?:update|edit|modify|delete|remove|close|assign)\b"
+        r".*?\b(?:documents?|files?|tickets?|support records?)\b", payload.message, re.I,
+    )
+    if _CALENDAR_CHANGE.match(payload.message) or unsupported_write:
+        conversation_id, _ = load_conversation_context(request, user, payload.conversation_id)
+        answer = (
+            "P3 can prepare new meetings. To edit or cancel an existing meeting, open Google Calendar."
+            if not unsupported_write else "The assistant does not support this change. Use the relevant Company X page."
+        )
+        persist_assistant_turn(request, user, conversation_id, payload.message, answer, [])
+        _record_event(request, user, operation="assistant.request", outcome="success", result_count=0)
+        return {"conversation_id": str(conversation_id), "answer": answer, "sources": [], "result_count": 0}
+
     if _OPEN_TICKET_LIST.fullmatch(payload.message):
         # Save load conversation context using request, user, conversation ID from payload as conversation ID and history.
         conversation_id, _history = load_conversation_context(request, user, payload.conversation_id)
@@ -2843,60 +2853,170 @@ def ask_assistant(
                 # Put sources in the “sources” field.
                 "sources": sources, "result_count": len(sources)}
 
-    # Save document draft using message from payload as document draft.
-    document_draft = _document_draft(payload.message)
-    # Save ticket draft using message from payload as ticket draft.
-    ticket_draft = _ticket_draft(payload.message)
-    # Continue here if document draft or ticket draft.
-    if document_draft or ticket_draft:
-        # Continue here if document draft.
-        if document_draft:
-            # Require the grant to create an internal document. The shared permission helper stops this
-            # endpoint with HTTP 403 if the account lacks it.
-            require_permission(user, DOCUMENT_CREATE)
-            # Require the grant to open internal documents under a permitted role. The shared permission
-            # helper stops this endpoint with HTTP 403 if the account lacks it.
-            require_permission(user, DOCUMENT_READ_ROLE)
-            # Save “document_draft” and document draft as draft key and draft.
-            draft_key, draft = "document_draft", document_draft
-            # Save “Review the draft and select Save document. Company X administrators …” as answer.
-            answer = "Review the draft and select Save document. Company X administrators will be able to read it."
-        # Use this path when none of the preceding conditions matched.
+    # Resolve a natural-language access request only against intentionally
+    # discoverable catalogue titles. The separate review flow still grants access.
+    named_access_intent = _EXPLICIT_ACCESS_INTENT.search(payload.message) or re.match(
+        r"^(?:could i get|can i get|could you grant|can you grant|i need)\s+(?:read\s+)?access\s+to\b",
+        payload.message, re.I,
+    )
+    if named_access_intent and not _RESOURCE_UUID.search(payload.message):
+        request_text = " " + " ".join(re.findall(r"\w+", payload.message.casefold())) + " "
+        matches = []
+        for item in access_request_catalogue(user)["items"]:
+            names = (item["title"], item["title"].removeprefix("Synthetic Demo: "))
+            if any(f" {' '.join(re.findall(r'\w+', name.casefold()))} " in request_text for name in names):
+                matches.append(item)
+        reason_match = re.search(r"\b(?:because|reason:|so that)\s+(.+)$", payload.message, re.I | re.S)
+        reason = reason_match[1].strip() if reason_match else ""
+        if len(matches) == 1 and 10 <= len(reason) <= 1000:
+            action_request = create_access_request_for_user(request, user, matches[0]["document_id"], reason)
+            answer = "Your document access request is pending human review."
         else:
-            # Require the grant to open tickets under the signed-in account. The shared permission helper
-            # stops this endpoint with HTTP 403 if the account lacks it.
-            require_permission(user, TICKET_CREATE_OWN)
-            # Save “ticket_draft” and ticket draft as draft key and draft.
-            draft_key, draft = "ticket_draft", ticket_draft
-            # Save “Review the ticket details and select Submit ticket to send the reque…” as answer.
-            answer = "Review the ticket details and select Submit ticket to send the request for approval."
-        # Try the indented steps so the error handling below can respond if something fails.
-        try:
-            # Save load conversation context using request, user, conversation ID from payload as conversation ID and history.
-            conversation_id, _history = load_conversation_context(request, user, payload.conversation_id)
-            # Run persist assistant turn using request.
-            persist_assistant_turn(request, user, conversation_id, payload.message, answer, [])
-            # Record event using request.
-            _record_event(request, user, operation="assistant.request", outcome="success", result_count=0)
-        # Use this recovery path if assistant failure occurs.
-        except AssistantFailure as error:
-            # Stop this path by raising safe response error.
-            raise _safe_response_error() from error
-        # Return a record with “conversation_id”, “answer”, “sources”, “result_count” and more fields to the caller.
-        return {
-            # Put conversation ID as text in the “conversation_id” field.
-            "conversation_id": str(conversation_id),
-            # Put answer in the “answer” field.
-            "answer": answer,
-            # Put an empty list in the “sources” field.
-            "sources": [],
-            # Put 0 in the “result_count” field.
-            "result_count": 0,
-            # Put draft in the draft key field.
-            draft_key: draft,
-        }
+            action_request = None
+            answer = "Name one document from the Access requests catalogue and explain why you need read access."
+        conversation_id, _ = load_conversation_context(request, user, payload.conversation_id)
+        result = _finish_language_turn(request, user, payload.message, conversation_id, answer)
+        if action_request:
+            result["action_requests"] = [action_request]
+        return result
 
-    # Try the indented steps so the error handling below can respond if something fails.
+    # Deterministic parsing preserves explicitly supplied text. For an
+    # authoring brief the local model supplies prose, never executable tools.
+    document_draft = _document_draft(payload.message)
+    ticket_draft = _ticket_draft(payload.message)
+    operation = "document.create" if document_draft else (
+        "support.create" if ticket_draft else authoring_intent(payload.message)
+    )
+    if operation:
+        is_document = operation == "document.create"
+        if is_document:
+            brief = _DOCUMENT_CONTENT.split(payload.message, maxsplit=1)[0]
+            internal_target = re.match(
+                _REQUEST_PREFIX + r"(?:create|draft|write(?: and save)?|make|prepare|save)\s+"
+                r"(?:me\s+)?(?:an?\s+)?internal (?:company x )?(?:document|doc|report)\b",
+                brief, re.I,
+            ) or re.search(r"\b(?:in|to) the (?:internal |company x )library[.!?]*$", brief, re.I)
+            if not internal_target:
+                operation = "google.document.create"
+        authorize_action(operation, user)
+        conversation_id, _ = load_conversation_context(request, user, payload.conversation_id)
+        if operation == "google.document.create":
+            if re.search(r"\b(?:shared drive|(?:inside|in|under|to) (?:a |the |my )?folder)\b", payload.message, re.I):
+                return _finish_language_turn(
+                    request, user, payload.message, conversation_id,
+                    "P3 can create documents in your connected My Drive root. It does not create documents in other folders or shared drives.",
+                )
+            if not google_connection_available(user["user_id_value"]):
+                return _finish_language_turn(
+                    request, user, payload.message, conversation_id,
+                    "Connect your Google account on the Documents page before preparing a Google Doc.",
+                )
+        evidence = None
+        if is_document and document_draft and document_draft["body"]:
+            parameters = {"title": document_draft["title"], "body": document_draft["body"]}
+        else:
+            if is_document and wants_company_evidence(payload.message):
+                if _DRIVE_SCOPE.search(payload.message):
+                    return _finish_language_turn(
+                        request, user, payload.message, conversation_id,
+                        "I can summarize selected Google Docs in chat. Document drafts based on sources currently use authorized internal documents.",
+                    )
+                evidence = collect_document_evidence(request, user, include_google=False)
+                if not evidence.items:
+                    return _finish_language_turn(
+                        request, user, payload.message, conversation_id,
+                        "I found no authorized internal documents to use for this draft. Give me non-sensitive content or request access.",
+                    )
+            try:
+                drafting_provider = get_provider()
+            except Exception:
+                drafting_provider = None
+            if drafting_provider is None:
+                if operation != "support.create" or ticket_draft is None:
+                    return _finish_language_turn(
+                        request, user, payload.message, conversation_id,
+                        "The local model is unavailable for drafting. Try again when it is running.",
+                    )
+                # An explicit support request can still be recorded faithfully
+                # using the user's own report when the model is unavailable.
+                parameters = {"subject": ticket_draft["subject"], "description": ticket_draft["description"]}
+            else:
+                try:
+                    generated = generate_draft(
+                        drafting_provider, payload.message, operation=operation,
+                        title=document_draft["title"] if document_draft else None, evidence=evidence,
+                    )
+                except HTTPException:
+                    _record_event(request, user, operation="assistant.request", outcome="error",
+                                  result_count=0, reason_code="provider_error")
+                    raise
+                if is_document:
+                    parameters = {
+                        "title": document_draft["title"] if document_draft else generated.title,
+                        "body": generated.body,
+                    }
+                    if evidence:
+                        parameters["body"] += "\n\n" + evidence.coverage()
+                else:
+                    parameters = {"subject": generated.title, "description": generated.body}
+
+        sources = evidence.sources if evidence else []
+        if sources:
+            from app.assistant_chats import _safe_message_sources
+
+            with database_session() as connection:
+                if not _safe_message_sources(connection, user, sources):
+                    raise HTTPException(409, "Access to the draft's sources changed. Ask again.")
+        ticket = prepare_action_ticket(
+            request, user, operation, parameters, payload.message, source_refs=sources,
+        )
+        answer = _ACTION_PENDING
+        if operation == "document.create":
+            answer += " If approved, Company X administrators can read the saved document."
+        elif operation == "google.document.create":
+            answer += " The approved text will be sent to your connected Google account's My Drive."
+            if ticket["parameters"].get("company_reader"):
+                answer += " Approval also grants the listed company administrator Google reader access."
+            if not ticket["drive_access"]:
+                answer += " Grant Google Doc creation access for that account before approving."
+        return _finish_language_turn(
+            request, user, payload.message, conversation_id, answer, sources=sources, action_ticket=ticket,
+        )
+
+    owner_intent = document_intent(payload.message.strip())
+    if not owner_intent and (named_ids := named_company_google_files(user, payload.message)):
+        owner_intent = ("named", named_ids)
+    if owner_intent:
+        conversation_id, history = load_conversation_context(request, user, payload.conversation_id)
+        answer, sources = answer_company_documents(request, user, payload.message, history, get_provider, owner_intent)
+        from app.assistant_chats import _safe_message_sources
+
+        with database_session() as connection:
+            if not _safe_message_sources(connection, user, sources):
+                raise HTTPException(409, "Access changed while reading those documents. Ask again.")
+        return _finish_language_turn(request, user, payload.message, conversation_id, answer, sources=sources)
+
+    if wants_overview(payload.message):
+        google_only = bool(_DRIVE_SCOPE.search(payload.message))
+        overview = collect_document_evidence(request, user, include_google=True, google_only=google_only)
+        try:
+            overview_provider = get_provider()
+        except Exception:
+            overview_provider = None
+        try:
+            answer = answer_from_evidence(overview_provider, payload.message, overview)
+        except HTTPException:
+            _record_event(request, user, operation="assistant.request", outcome="error",
+                          result_count=0, reason_code="provider_error")
+            raise
+        if overview.google_binding and overview.google_binding != google_connection_binding(user["user_id_value"]):
+            raise HTTPException(409, "Your Google connection changed. Retry the request.")
+        conversation_id, _ = load_conversation_context(request, user, payload.conversation_id)
+        return _finish_language_turn(
+            request, user, payload.message, conversation_id, answer,
+            sources=overview.sources, google_binding=overview.google_binding,
+        )
+
     try:
         # Create the configured connection to Ollama or OpenAI for the branch that needs a model. The
         # directly handled list and draft branches return earlier.
@@ -2906,7 +3026,7 @@ def ask_assistant(
         # Start with an empty value for provider.
         provider = None
     # Continue here if provider is no value.
-    if provider is None:
+    if provider is None and not _SCHEDULE_REQUEST.match(payload.message):
         # Save “assistant_disabled” when the opposite of live provider enabled, otherwise “provider_error” as reason.
         reason: AuditReason = "assistant_disabled" if not live_provider_enabled() else "provider_error"
         # Try the indented steps so the error handling below can respond if something fails.
@@ -3061,11 +3181,18 @@ def ask_assistant(
             # Stop this path by raising a web error response using status code set to 409, detail set to “Your Google connection changed. Retry the request.”.
             raise HTTPException(status_code=409, detail="Your Google connection changed. Retry the request.")
         # Continue here if calendar event drafts.
+        action_tickets = []
         if calendar_event_drafts:
-            # Save calendar previews under the validated account so a later confirmation can identify the
-            # exact proposal by its draft ID.
-            store_calendar_event_drafts(user, calendar_event_drafts)
-        # Save a record with fields from source, “connection_binding” when binding and “type” in source appears in external source types, otherwise source for each source in sources as history sources.
+            fields = ("summary", "description", "start", "end", "attendees")
+            for draft in calendar_event_drafts:
+                ticket = prepare_action_ticket(
+                    request, user, "calendar.create", {field: draft[field] for field in fields},
+                    payload.message, ticket_id=UUID(draft["draft_id"]),
+                )
+                action_tickets.append(ticket)
+            answer = _ACTION_PENDING if any(ticket["status"] == "pending" for ticket in action_tickets) else (
+                "This proposal is already on file. The action ticket shows its current status."
+            )
         history_sources = [
             # Include all the fields from source.
             {**source, "connection_binding": binding}
@@ -3079,7 +3206,7 @@ def ask_assistant(
             # Use request in the operation started above.
             request, user, conversation_id, payload.message, answer, history_sources,
             # Give this call a standard unique ID using “draft_id” in draft for each draft in calendar event drafts for calendar draft IDs.
-            calendar_draft_ids=[UUID(draft["draft_id"]) for draft in calendar_event_drafts],
+            action_ticket_ids=[UUID(ticket["ticket_id"]) for ticket in action_tickets],
         )
         # Record event.
         _record_event(
@@ -3120,5 +3247,5 @@ def ask_assistant(
         # Put action requests in the “action_requests” field.
         "action_requests": action_requests,
         # Put calendar event drafts in the “calendar_event_drafts” field.
-        "calendar_event_drafts": calendar_event_drafts,
+        "action_tickets": action_tickets,
     }

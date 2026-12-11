@@ -143,7 +143,7 @@ def test_access_approval_and_audit_views_use_text_rendering_and_permission_gates
     # Save read text using encoding set to “utf-8” on root divided by “app.js” as source.
     source = (ROOT / "app.js").read_text(encoding="utf-8")
     # Repeat these steps for each function name in “loadOwnAccessRequests” and “loadApprovalQueue” and “loadAuditEvents”.
-    for function_name in ("loadOwnAccessRequests", "loadApprovalQueue", "loadAuditEvents"):
+    for function_name in ("loadOwnAccessRequests", "requestCard", "loadAuditEvents"):
         # Save function region using source, function name as region.
         region = _function_region(source, function_name)
         # Fail this check unless “.textContent =” appears in region.

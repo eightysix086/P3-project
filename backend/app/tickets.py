@@ -602,6 +602,12 @@ def create_ticket(
     require_permission(user, TICKET_CREATE_OWN)
     # Make sure there is csrf using request.
     _ensure_csrf(request, x_csrf_token)
+    return create_owned_support_record(payload, request, user)
+
+
+def create_owned_support_record(payload: TicketCreate, request: Request, user: dict[str, Any]) -> dict[str, Any]:
+    # The HTTP route and approved assistant executor authorize their own entry
+    # points before arriving here. In both paths the checked account owns the row.
     # Save a random unique ID as ticket ID.
     ticket_id = uuid4()
     # Save text combining “P3-” with the part of hex from ticket ID from the beginning up to 12 in uppercase as ticket number.

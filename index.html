@@ -13,9 +13,9 @@
 	<!-- Set the text shown in the browser tab “Company X Secure Support”. -->
 	<title>Company X Secure Support</title>
 	<!-- Load the stylesheet that controls the portal’s appearance. -->
-	<link rel="stylesheet" href="/assets/style.css?v=ticket-review-drive-import">
+	<link rel="stylesheet" href="/assets/style.css?v=company-document-owners">
 	<!-- Download app.js and run it after the browser has read the page markup. The JavaScript can then find the forms and buttons by their IDs and connect them to their actions. -->
-	<script src="/assets/app.js?v=calendar-chat-follow-ups" defer></script>
+	<script src="/assets/app.js?v=google-temporary-access" defer></script>
 </head>
 <!-- Start the content people can see or interact with. -->
 <body>
@@ -141,6 +141,7 @@
 					<!-- Mark up the inline text or icon “Tickets”. -->
 					<span>Tickets</span>
 				</a>
+				<a class="nav-link" href="#support" data-page-link="support"><span>Support tickets</span></a>
 				<!-- Point to a view in this document with a # address. JavaScript updates the active link and shows the matching view without loading a new HTML page. -->
 				<a class="nav-link" href="#calendar" data-page-link="calendar">
 					<!-- Draw this icon using shapes for nav icon. -->
@@ -156,9 +157,7 @@
 					<span>Documents</span>
 				</a>
 				<!-- Give this navigation link a required permission. JavaScript uses that value to decide whether to show the link. The server independently checks requests made to the destination. -->
-				<a class="nav-link" href="#requests" data-page-link="requests" data-permission-link="access_request.create" hidden><span>Access requests</span></a>
-				<!-- Give this navigation link a required permission. JavaScript uses that value to decide whether to show the link. The server independently checks requests made to the destination. -->
-				<a class="nav-link" href="#approvals" data-page-link="approvals" data-permission-link="action_approval.review" hidden><span>Approvals</span></a>
+				<a class="nav-link" href="#requests" id="access-navigation" data-page-link="requests" hidden><span>Access requests</span></a>
 				<!-- Give this navigation link a required permission. JavaScript uses that value to decide whether to show the link. The server independently checks requests made to the destination. -->
 				<a class="nav-link" href="#audit" data-page-link="audit" data-permission-link="audit.read" hidden><span>Security audit</span></a>
 			</nav>
@@ -236,7 +235,15 @@
 				</section>
 
 				<!-- Define the tickets view in the workspace. The data-page value is the label app.js compares with the address after # when deciding which view to show. -->
-				<section class="page secondary-page" id="tickets-page" data-page="tickets" aria-labelledby="tickets-title" hidden>
+				<section class="page secondary-page" data-page="tickets" aria-labelledby="action-tickets-title" hidden>
+					<div class="page-heading">
+						<h1 id="action-tickets-title" tabindex="-1">Tickets</h1>
+						<p class="page-description">Review and track actions proposed by your assistant.</p>
+					</div>
+					<div id="action-ticket-list" class="calendar-request-list" aria-live="polite"></div>
+				</section>
+
+				<section class="page secondary-page" id="tickets-page" data-page="support" aria-labelledby="tickets-title" hidden>
 					<!-- Group the elements for page heading. -->
 					<div class="page-heading">
 						<!-- Provide a navigation link for back link. -->
@@ -244,7 +251,7 @@
 						<!-- Show this paragraph “Workspace”. -->
 						<p class="eyebrow">Workspace</p>
 						<!-- Show this heading “Tickets”. -->
-						<h1 id="tickets-title" tabindex="-1">Tickets</h1>
+						<h1 id="tickets-title" tabindex="-1">Support tickets</h1>
 						<!-- Show this paragraph “Create a support request or open a ticket you are allowed to access.”. -->
 						<p class="page-description">Create a support request or open a ticket you are allowed to access.</p>
 					</div>
@@ -255,7 +262,7 @@
 						<!-- Show this paragraph “Loading your ticket access…”. -->
 						<p id="ticket-scope-description">Loading your ticket access…</p>
 					<!-- Show this paragraph “Assistant ticket requests can be approved or rejected in their detai…”. -->
-					<p class="ticket-status-note">Assistant ticket requests can be approved or rejected in their details. Meeting approval records a decision in P3.</p>
+					<p class="ticket-status-note">Existing support requests can be reviewed in their ticket details.</p>
 					</div>
 					<!-- Group the controls and text for ticket create panel and keep it hidden initially. -->
 					<section class="surface ticket-create-panel" id="ticket-create-panel" aria-labelledby="ticket-create-title" hidden>
@@ -348,7 +355,7 @@
 						<!-- Show this heading “Calendar”. -->
 						<h1 id="calendar-title" tabindex="-1">Calendar</h1>
 						<!-- Show this paragraph “View your connected calendar and add meetings after you review and c…”. -->
-						<p class="page-description">View your connected calendar and add meetings after you review and confirm them.</p>
+						<p class="page-description">View events from your connected Google Calendar. Confirm an action ticket to add a meeting to your calendar.</p>
 					</div>
 					<!-- Group the controls and text for surface integration card. -->
 					<section class="surface integration-card" aria-labelledby="calendar-connection-title">
@@ -417,7 +424,7 @@
 					<!-- Group the controls and text for surface documents panel. -->
 					<section class="surface documents-panel" aria-labelledby="library-title">
 						<!-- Group the elements for surface heading document heading. -->
-						<div class="surface-heading document-heading"><div><p class="eyebrow">P3 document library</p><h2 id="library-title">Available documents</h2></div><span class="quiet-label" id="document-load-state"></span></div>
+						<div class="surface-heading document-heading"><h2 id="library-title">Company documents</h2><span class="quiet-label" id="document-load-state"></span></div>
 						<!-- Group inputs that the user can submit together for document search form. -->
 						<form class="document-search" id="document-search-form" role="search">
 							<!-- Tie this label to the input with ID document-search-input. Clicking the label moves focus to that input, and a screen reader can announce it as the field’s name. -->
@@ -425,6 +432,10 @@
 							<!-- Group the elements. -->
 							<div><input id="document-search-input" type="search" maxlength="120" autocomplete="off" placeholder="Search documents"><button class="secondary-button" type="submit">Search</button></div>
 						</form>
+						<div class="document-filters" aria-label="Company document filters">
+							<label for="company-document-owner">Owner <select id="company-document-owner"><option value="">All owners</option></select></label>
+							<label for="company-document-provider">Storage <select id="company-document-provider"><option value="">All storage</option><option value="internal">Internal</option><option value="google">Google Drive</option></select></label>
+						</div>
 						<!-- Group entries in a list for available p3 documents. -->
 						<ul class="document-list" id="document-list" aria-label="Available P3 documents"></ul>
 						<!-- Group the elements for document empty and keep it hidden initially. -->
@@ -465,9 +476,9 @@
 					<!-- Group the controls and text for surface documents panel drive panel. -->
 					<section class="surface documents-panel drive-panel" aria-labelledby="selected-drive-files-title">
 						<!-- Group the elements for surface heading document heading. -->
-						<div class="surface-heading document-heading"><div><p class="eyebrow">Selected files</p><h2 id="selected-drive-files-title">Private Drive selections</h2></div></div>
+						<div class="surface-heading document-heading"><div><p class="eyebrow">Selected files</p><h2 id="selected-drive-files-title">Private Google Drive documents</h2></div></div>
 						<!-- Show this paragraph “Import a selected Google Doc to make a copy available to you and the…”. -->
-						<p class="ticket-form-hint">Import a selected Google Doc to make a copy available to you and the CEO in the Company X library.</p>
+						<p class="ticket-form-hint">Shows Google Docs you select or create through P3 under this connection. Importing makes a separate copy in the Company X library.</p>
 						<!-- Group entries in a list for selected Google docs. -->
 						<ul class="document-list" id="drive-document-list" aria-label="Selected Google Docs"></ul>
 						<!-- Group the elements for drive document empty. -->
@@ -487,20 +498,27 @@
 
 				<!-- Define the requests view in the workspace. The data-page value is the label app.js compares with the address after # when deciding which view to show. -->
 				<section class="page secondary-page" data-page="requests" aria-labelledby="requests-title" hidden>
-					<!-- Group the elements for page heading. -->
-					<div class="page-heading"><p class="eyebrow">Workspace</p><h1 id="requests-title" tabindex="-1">Access requests</h1><p class="page-description">Requests are reviewed by an authorized person. Submitting one does not grant document access.</p></div>
-					<!-- Group the controls and text for surface integration card. -->
-					<section class="surface integration-card"><form id="access-request-form" class="comment-form"><label for="access-request-document">Synthetic document ID</label><input id="access-request-document" required maxlength="36" minlength="36" autocomplete="off"><label for="access-request-justification">Business justification</label><textarea id="access-request-justification" required minlength="10" maxlength="1000" rows="3"></textarea><button class="secondary-button" type="submit">Submit request</button></form></section>
-					<!-- Provide a place where JavaScript writes status or error text. The live announcement attribute lets screen-reader users hear updates as they happen. -->
-					<p class="view-message" id="access-request-message" role="status" aria-live="polite"></p><section class="surface"><h2>Your recent requests</h2><ul id="own-access-requests" class="document-list"></ul></section>
-				</section>
-
-				<!-- Define the approvals view in the workspace. The data-page value is the label app.js compares with the address after # when deciding which view to show. -->
-				<section class="page secondary-page" data-page="approvals" aria-labelledby="approvals-title" hidden>
-					<!-- Group the elements for page heading. -->
-					<div class="page-heading"><p class="eyebrow">Restricted review</p><h1 id="approvals-title" tabindex="-1">Human approvals</h1><p class="page-description">Review the exact requester, synthetic document, justification, and fixed eight-hour access duration.</p></div>
-					<!-- Provide a place where JavaScript writes status or error text. The live announcement attribute lets screen-reader users hear updates as they happen. -->
-					<p class="view-message" id="approvals-message" role="status" aria-live="polite"></p><section class="surface"><ul id="approval-queue" class="document-list"></ul></section>
+					<div class="page-heading"><h1 id="requests-title" tabindex="-1">Access requests</h1><p class="page-description">Request or review temporary read access to Company X documents. Google requests require a reference from the owner and an expiring Google Drive permission.</p></div>
+					<div id="document-requester-section" hidden>
+						<section class="surface integration-card">
+							<form id="access-request-form" class="comment-form">
+								<label for="access-request-document">Requested document</label>
+								<select id="access-request-document"></select>
+								<label for="access-request-reference">Or enter a document reference from the owner</label>
+								<input id="access-request-reference" type="text" maxlength="36" autocomplete="off" spellcheck="false">
+								<label for="access-request-justification">Reason for requesting access</label>
+								<textarea id="access-request-justification" required maxlength="1000" minlength="10" rows="3"></textarea>
+								<button class="secondary-button" type="submit">Submit request</button>
+							</form>
+						</section>
+						<p class="view-message" id="access-request-message" role="status"></p>
+						<section class="surface calendar-request-section"><h2>Your access requests</h2><ul id="own-access-requests" class="document-list"></ul></section>
+					</div>
+					<section id="document-review-section" hidden>
+						<h2>Pending document access requests</h2>
+						<p class="view-message" id="approvals-message" role="status"></p>
+						<div id="approval-queue" class="calendar-request-list"></div>
+					</section>
 				</section>
 
 				<!-- Define the audit view in the workspace. The data-page value is the label app.js compares with the address after # when deciding which view to show. -->

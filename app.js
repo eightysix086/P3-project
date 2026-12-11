@@ -83,7 +83,7 @@ const newAssistantChatButton = document.getElementById("new-assistant-chat");
 // code can read or update this element without searching the page again.
 const assistantConnectionNote = document.getElementById("assistant-connection-note");
 // Save a list containing “assistant”, “tickets”, “calendar”, “documents” and more as page names.
-const pageNames = ["assistant", "tickets", "calendar", "documents", "requests", "approvals", "audit"];
+const pageNames = ["assistant", "tickets", "support", "calendar", "documents", "requests", "audit"];
 // Find the HTML element whose id is open-drive-chooser and keep it as openDriveChooserButton. Later code
 // can read or update this element without searching the page again.
 const openDriveChooserButton = document.getElementById("open-drive-chooser");
@@ -303,6 +303,8 @@ function showAuthenticated(user, landOnAssistant = false) {
 		// Hide the link when the account lacks its permission. The server still checks access on each request.
 		link.hidden = !userPermissions.has(link.dataset.permissionLink);
 	}
+	document.getElementById("access-navigation").hidden =
+		!userPermissions.has("access_request.create") && !userPermissions.has("action_approval.review");
 	// Hide login view.
 	loginView.hidden = true;
 	// Show app shell.
@@ -435,11 +437,8 @@ function showLogin(message = "") {
 	// Disable the Send button while the current message is being processed so it cannot be submitted again by
 	// clicking it.
 	assistantSend.disabled = true;
-	// Update ticket request ID using 1.
-	ticketRequestId += 1;
-	// Update detail request ID using 1.
+	// Make pending requests for a ticket's details or the ticket list ignore their results after sign-out.
 	detailRequestId += 1;
-	// Update tickets request ID using 1.
 	ticketsRequestId += 1;
 	// Update document detail request ID using 1.
 	documentDetailRequestId += 1;
@@ -449,6 +448,8 @@ function showLogin(message = "") {
 	clearGoogleViews();
 	// Set p3 documents to an empty list.
 	p3Documents = [];
+	document.getElementById("company-document-owner").replaceChildren(new Option("All owners", ""));
+	document.getElementById("company-document-provider").value = "";
 	// Hide app shell.
 	appShell.hidden = true;
 	// Show login view.
@@ -578,10 +579,164 @@ async function loadAssistantStatus() {
 	}
 }
 
+// The same read-only field layout serves the assistant, Tickets, and access review.
+function requestCard(title, state, details) {
+	const card = document.createElement("article");
+	card.className = "calendar-request-card";
+	const header = document.createElement("header");
+	const heading = document.createElement("h3");
+	heading.textContent = title;
+	const status = document.createElement("span");
+	status.className = "calendar-request-status";
+	status.dataset.status = state;
+	const labels = {
+		pending: "Pending approval", approved: "Approved", declined: "Declined",
+		executed: "Executed", failed: "Failed", expired: "Expired", granted: "Access granted",
+	};
+	status.textContent = labels[state] || state;
+	header.append(heading, status);
+	const fields = document.createElement("dl");
+	for (const [label, value] of details) {
+		const group = document.createElement("div");
+		if (["Execution plan", "Original request", "Document text"].includes(label)) {
+			group.className = "request-field-wide";
+		}
+		const term = document.createElement("dt");
+		term.textContent = label;
+		const detail = document.createElement("dd");
+		detail.textContent = value;
+		group.append(term, detail);
+		fields.append(group);
+	}
+	card.append(header, fields);
+	return card;
+}
+
+function requestDecisionButtons(card, positiveLabel, negativeLabel, decide, allowApprove = true) {
+	const actions = document.createElement("div");
+	actions.className = "calendar-request-actions";
+	const message = document.createElement("p");
+	message.className = "view-message";
+	message.setAttribute("role", "status");
+	const buttons = [positiveLabel, negativeLabel].map((label, index) => {
+		const button = document.createElement("button");
+		button.type = "button";
+		button.className = index === 0 ? "primary-button" : "quiet-button calendar-request-decline";
+		button.textContent = label;
+		button.disabled = index === 0 && !allowApprove;
+		button.addEventListener("click", async () => {
+			buttons.forEach((item) => { item.disabled = true; });
+			setMessage(message, "Saving your decision…");
+			try {
+				await decide(index === 0);
+			} catch (error) {
+				buttons.forEach((item, position) => { item.disabled = position === 0 && !allowApprove; });
+				displayApiError(error, message);
+			}
+		});
+		return button;
+	});
+	actions.append(...buttons);
+	card.append(actions, message);
+}
+
+function googleDocumentLink(id, label) {
+	if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,256}$/.test(id)) return null;
+	const link = document.createElement("a");
+	link.href = `https://docs.google.com/document/d/${encodeURIComponent(id)}/edit`;
+	link.target = "_blank";
+	link.rel = "noopener noreferrer";
+	link.textContent = label;
+	return link;
+}
+
+function renderActionTicket(ticket) {
+	if (ticket.source_unavailable) {
+		return requestCard("Action ticket", ticket.status, [["Details", "The original sources are no longer available."]]);
+	}
+	const p = ticket.parameters;
+	const driveDocument = ticket.operation_key === "google.document.create";
+	const driveShare = ticket.operation_key === "google.document.share";
+	const details = [["Operation", ticket.operation], ["Requested by", `${ticket.requester_name} · ${roleLabel(ticket.roles)}`]];
+	if (ticket.operation_key === "calendar.create") {
+		// Show the submitted wall times and UTC offsets, independent of the viewer's time zone.
+		const dateLabel = (value) => formatDate(value.slice(0, 10) + "T00:00:00Z", { dateStyle: "long", timeZone: "UTC" });
+		const timeLabel = (value) => `${value.slice(11, 16)} (UTC${value.match(/[+-]\d\d:\d\d$/)?.[0] || ""})`;
+		details.push(["Meeting title", p.summary], ["Date", p.start.slice(0, 10) === p.end.slice(0, 10)
+			? dateLabel(p.start) : `${dateLabel(p.start)} – ${dateLabel(p.end)}`],
+			["Start time", timeLabel(p.start)], ["End time", timeLabel(p.end)],
+			["Target calendar", ticket.calendar_identity || "Your connected primary Google Calendar"],
+			["Description", p.description || "None"], ["Attendees", p.attendees.join(", ") || "None"]);
+	} else {
+		if (driveDocument || driveShare) details.push(["Google account", ticket.calendar_identity || "Your bound Google account"]);
+		details.push(["Target", ticket.target], [p.title ? "Title" : "Subject", p.title || p.subject]);
+		if (!driveShare) details.push([p.title ? "Document text" : "Details", p.body || p.description]);
+		if (p.company_reader) {
+			details.push(["Company visibility", `${p.company_reader.email} will receive Google reader access to this file.`]);
+		} else if (driveDocument) {
+			details.push(["Company visibility", "Registered in Company X. No Google sharing permission is added by this ticket."]);
+		}
+	}
+	details.push(["Execution plan", ticket.plan], ["Original request", ticket.original_request],
+		["Created", formatDate(ticket.created_at)], ["Expires", formatDate(ticket.expires_at)],
+		["Ticket ID", ticket.ticket_id]);
+	if (ticket.decided_at) details.push(["Decision", ticket.status === "declined" ? "Declined" : "Approved"]);
+	if (ticket.outcome) {
+		details.push(["Outcome", ticket.outcome.message || (ticket.outcome.event
+			? "Google Calendar confirmed creation." : (ticket.outcome.ticket_number || (driveDocument
+				? (ticket.status === "executed" ? "Google confirmed the document and exact text." : "Check the Google reference for partial creation.")
+				: "Saved successfully.")))]);
+	} else if (ticket.status === "approved") {
+		details.push(["Outcome", "Execution has not been confirmed. Check the target before submitting a replacement."]);
+	}
+	const card = requestCard(`Action ticket · ${ticket.ticket_id.slice(0, 8).toUpperCase()}`, ticket.status, details);
+	card.dataset.ticketId = ticket.ticket_id;
+	if ((driveDocument || driveShare) && ticket.outcome?.google_doc_id) {
+		const link = googleDocumentLink(ticket.outcome.google_doc_id,
+			ticket.status === "executed" ? "Open in Google Docs" : "Inspect Google Doc");
+		if (link) {
+			link.className = "action-document-link";
+			card.append(link);
+		}
+	}
+	if (ticket.status === "pending") {
+		if ((driveDocument || driveShare) && !ticket.drive_access) {
+			const reconnect = document.createElement("a");
+			reconnect.href = "/google/oauth/start?drive_write=true";
+			reconnect.className = "action-document-link";
+			reconnect.textContent = "Grant Google Doc creation access";
+			card.append(reconnect);
+		}
+		requestDecisionButtons(card, "Approve & execute", "Decline", async (approve) => {
+			const updated = await api(`/action-tickets/${encodeURIComponent(ticket.ticket_id)}/decision`, {
+				method: "POST", body: JSON.stringify({ decision: approve ? "approve" : "decline" }),
+			});
+			// A ticket can appear in both chat and the Tickets page. Update both.
+			for (const existing of document.querySelectorAll("[data-ticket-id]")) {
+				if (existing.dataset.ticketId === ticket.ticket_id) existing.replaceWith(renderActionTicket(updated));
+			}
+		}, !(driveDocument || driveShare) || ticket.drive_access);
+	}
+	return card;
+}
+
+async function loadActionTickets() {
+	const list = document.getElementById("action-ticket-list");
+	const account = currentUser;
+	try {
+		const result = await api("/action-tickets");
+		if (currentUser !== account) return;
+		list.replaceChildren(...result.items.map(renderActionTicket));
+		if (!list.childElementCount) list.textContent = "No action tickets yet.";
+	} catch (error) {
+		if (currentUser === account) displayApiError(error, list);
+	}
+}
+
 // Add a turn to the conversation display. Show the user message, assistant reply, citations and any
 // proposed actions. Returned text is displayed as text, while the app creates the buttons and forms that
 // let a person confirm a change.
-function renderAssistantResult(message, answer, sources, loading = false, actionRequests = [], calendarEventDrafts = [], ticketDraft = null, documentDraft = null) {
+function renderAssistantResult(message, answer, sources, loading = false, actionRequests = [], calendarEventDrafts = [], actionTickets = []) {
 	// Save no value if loading, otherwise the first matching element for “.assistant-exchange.is-loading” inside assistant transcript as pending exchange.
 	const pendingExchange = loading ? null : assistantTranscript.querySelector(".assistant-exchange.is-loading");
 	// Save a new “div” page element as exchange.
@@ -607,13 +762,11 @@ function renderAssistantResult(message, answer, sources, loading = false, action
 	// Add answer text to reply.
 	reply.append(answerText);
 	// Run this step if ticket draft.
-	if (ticketDraft) reply.append(renderTicketDraft(ticketDraft));
-	// Run this step if document draft.
-	if (documentDraft) reply.append(renderDocumentDraft(documentDraft));
+	for (const ticket of actionTickets || []) reply.append(renderActionTicket(ticket));
 	// Run this step if the opposite of loading and is array on array using sources and length of sources is greater than 0.
 	if (!loading && Array.isArray(sources) && sources.length > 0) {
 		// Save a new “ul” page element as list.
-		const list = document.createElement("ul");
+		const list = document.createElement("ol");
 		// Set class name of list to “assistant-sources”.
 		list.className = "assistant-sources";
 		// Set “aria-label” on list to “Sources”.
@@ -632,6 +785,8 @@ function renderAssistantResult(message, answer, sources, loading = false, action
 				document: "Company X document",
 				// Use “Google Doc” for Google document.
 				google_document: "Google Doc",
+				company_google_document: "Company Google Doc",
+				company_google_catalogue: "Company Google Doc",
 				// Use “Google Calendar” for calendar.
 				calendar: "Google Calendar",
 			};
@@ -642,7 +797,8 @@ function renderAssistantResult(message, answer, sources, loading = false, action
 			// Save no value as source URL.
 			let sourceUrl = null;
 			// Run this step if type of source equals “google_document” and the kind of value held in URL of source equals “string”.
-			if (source.type === "google_document" && typeof source.url === "string") {
+			if (["google_document", "company_google_document", "company_google_catalogue"].includes(source.type)
+				&& typeof source.url === "string") {
 				// Try these steps so the recovery block can handle an error.
 				try {
 					// Save URL using URL of source as candidate.
@@ -707,6 +863,7 @@ function renderAssistantResult(message, answer, sources, loading = false, action
 	if (!loading && Array.isArray(calendarEventDrafts)) {
 		// Repeat these steps for each draft in calendar event drafts.
 		for (const draft of calendarEventDrafts) {
+
 			// Run this step if the opposite of draft or, if that is empty or false, the kind of value held in draft ID of draft differs from “string” or, if that is empty or false, the kind of value held in summary of draft differs from “string”.
 			if (!draft || typeof draft.draft_id !== "string" || typeof draft.summary !== "string") continue;
 			// Save a new “section” page element as card.
@@ -973,234 +1130,6 @@ function calendarWebLink(value) {
 	return link;
 }
 
-// Build an editable form from the proposed title and body. Saving requires a form submission, which sends
-// the draft ID and the user’s edited values to the document endpoint. The button and fields are disabled
-// during the save so repeated clicks do not start several simultaneous requests.
-function renderDocumentDraft(draft) {
-	// Save a new “form” page element as form.
-	const form = document.createElement("form");
-	// Set class name of form to “assistant-calendar-draft ticket-create-form”.
-	form.className = "assistant-calendar-draft ticket-create-form";
-	// Save a new “label” page element as title label.
-	const titleLabel = document.createElement("label");
-	// Show “Document title” as plain text in title label.
-	titleLabel.textContent = "Document title";
-	// Save a new “input” page element as title.
-	const title = document.createElement("input");
-	// Set required of title to yes.
-	title.required = true;
-	// Set max length of title to 200.
-	title.maxLength = 200;
-	// Set input value of title to title of draft.
-	title.value = draft.title;
-	// Add title to title label.
-	titleLabel.append(title);
-	// Save a new “label” page element as body label.
-	const bodyLabel = document.createElement("label");
-	// Show “Document body” as plain text in body label.
-	bodyLabel.textContent = "Document body";
-	// Save a new “textarea” page element as body.
-	const body = document.createElement("textarea");
-	// Set required of body to yes.
-	body.required = true;
-	// Set max length of body to 10000.
-	body.maxLength = 10000;
-	// Set rows of body to 6.
-	body.rows = 6;
-	// Set input value of body to body of draft.
-	body.value = draft.body;
-	// Add body to body label.
-	bodyLabel.append(body);
-	// Save a new “p” page element as outcome.
-	const outcome = document.createElement("p");
-	// Set “role” on outcome to “status”.
-	outcome.setAttribute("role", "status");
-	// Show “Review the content before saving.” if input value of body, otherwise “Add the facts or notes you want to save.” as plain text in outcome.
-	outcome.textContent = body.value
-		? "Review the content before saving."
-		: "Add the facts or notes you want to save.";
-	// Save a new “button” page element as save.
-	const save = document.createElement("button");
-	// Set type of save to “submit”.
-	save.type = "submit";
-	// Set class name of save to “secondary-button”.
-	save.className = "secondary-button";
-	// Show “Save document” as plain text in save.
-	save.textContent = "Save document";
-	// Save a new “a” page element as library.
-	const library = document.createElement("a");
-	// Set href of library to “#documents”.
-	library.href = "#documents";
-	// Show “View documents” as plain text in library.
-	library.textContent = "View documents";
-	// Hide library.
-	library.hidden = true;
-	// Add title label to form.
-	form.append(titleLabel, bodyLabel, outcome, save, library);
-	// Attach the steps below to form submission. The user can reach that action by pressing a submit button or
-	// submitting from the keyboard.
-	form.addEventListener("submit", async (event) => {
-		// Stop the browser’s built-in reaction to this event. For form submissions this prevents a page reload,
-		// allowing the JavaScript below to send the request and update the screen in place.
-		event.preventDefault();
-		// Disable save.
-		save.disabled = true;
-		// Disable title.
-		title.disabled = true;
-		// Disable body.
-		body.disabled = true;
-		// Try these steps so the recovery block can handle an error.
-		try {
-			// Send the document only now that the user has submitted the save form. The server verifies permission
-			// and stores the edited draft.
-			const result = await api("/documents", {
-				// Use POST because this request submits data or asks the server to perform an action.
-				method: "POST",
-				// Use a record with document ID, title, body converted to JSON text for transport for body.
-				body: JSON.stringify({ document_id: draft.document_id, title: title.value, body: body.value }),
-			});
-			// Show text combining “Saved “” with title of result as plain text in outcome.
-			outcome.textContent = `Saved “${result.title}” to the Company X library.`;
-			// Hide save.
-			save.hidden = true;
-			// Show library.
-			library.hidden = false;
-		// Use these recovery steps if the code above raises an error.
-		} catch (error) {
-			// Show message of error if error instanceof API error, otherwise “The save was interrupted. Try again.” as plain text in outcome.
-			outcome.textContent = error instanceof ApiError ? error.message : "The save was interrupted. Try again.";
-			// Enable save.
-			save.disabled = false;
-			// Run this step if error instanceof API error and status code of error equals 422.
-			if (error instanceof ApiError && error.statusCode === 422) {
-				// Enable title.
-				title.disabled = false;
-				// Enable body.
-				body.disabled = false;
-			}
-		}
-	});
-	// Return form to the caller.
-	return form;
-}
-
-// Build the subject and details form for a ticket proposal. On confirmation, send the draft’s ID and edited
-// fields to the ticket-request endpoint. The resulting ticket number shows that the request has been
-// submitted for review.
-function renderTicketDraft(draft) {
-	// Save a new “form” page element as form.
-	const form = document.createElement("form");
-	// Set class name of form to “assistant-calendar-draft ticket-create-form”.
-	form.className = "assistant-calendar-draft ticket-create-form";
-	// Save a new “label” page element as subject label.
-	const subjectLabel = document.createElement("label");
-	// Show “Ticket subject” as plain text in subject label.
-	subjectLabel.textContent = "Ticket subject";
-	// Save a new “input” page element as subject.
-	const subject = document.createElement("input");
-	// Set required of subject to yes.
-	subject.required = true;
-	// Set max length of subject to 200.
-	subject.maxLength = 200;
-	// Set input value of subject to subject of draft.
-	subject.value = draft.subject;
-	// Add subject to subject label.
-	subjectLabel.append(subject);
-	// Save a new “label” page element as details label.
-	const detailsLabel = document.createElement("label");
-	// Show “Request details” as plain text in details label.
-	detailsLabel.textContent = "Request details";
-	// Save a new “textarea” page element as details.
-	const details = document.createElement("textarea");
-	// Set required of details to yes.
-	details.required = true;
-	// Set max length of details to 10000.
-	details.maxLength = 10000;
-	// Set rows of details to 3.
-	details.rows = 3;
-	// Set input value of details to description of draft.
-	details.value = draft.description;
-	// Add details to details label.
-	detailsLabel.append(details);
-	// Save a new “p” page element as note.
-	const note = document.createElement("p");
-	// Set “role” on note to “status”.
-	note.setAttribute("role", "status");
-	// Show “Submitting creates a meeting request for review in P3.” if kind of draft equals “meeting”, otherwise “Submitting creates a support request for review in P3.” as plain text in note.
-	note.textContent = draft.kind === "meeting"
-		? "Submitting creates a meeting request for review in P3."
-		: "Submitting creates a support request for review in P3.";
-	// Save a new “button” page element as submit.
-	const submit = document.createElement("button");
-	// Set type of submit to “submit”.
-	submit.type = "submit";
-	// Set class name of submit to “secondary-button”.
-	submit.className = "secondary-button";
-	// Show “Submit ticket” as plain text in submit.
-	submit.textContent = "Submit ticket";
-	// Save a new “a” page element as link.
-	const link = document.createElement("a");
-	// Set href of link to “#tickets”.
-	link.href = "#tickets";
-	// Show “View tickets” as plain text in link.
-	link.textContent = "View tickets";
-	// Hide link.
-	link.hidden = true;
-	// Add subject label to form.
-	form.append(subjectLabel, detailsLabel, note, submit, link);
-	// Attach the steps below to form submission. The user can reach that action by pressing a submit button or
-	// submitting from the keyboard.
-	form.addEventListener("submit", async (event) => {
-		// Stop the browser’s built-in reaction to this event. For form submissions this prevents a page reload,
-		// allowing the JavaScript below to send the request and update the screen in place.
-		event.preventDefault();
-		// Disable submit.
-		submit.disabled = true;
-		// Disable subject.
-		subject.disabled = true;
-		// Disable details.
-		details.disabled = true;
-		// Save a record with request ID, kind and more fields as payload.
-		const payload = {
-			// Use request ID of draft for request ID.
-			request_id: draft.request_id,
-			// Use kind of draft for kind.
-			kind: draft.kind,
-			// Use input value of subject with spaces removed from the ends for subject.
-			subject: subject.value.trim(),
-			// Use input value of details with spaces removed from the ends for description.
-			description: details.value.trim(),
-		};
-		// Try these steps so the recovery block can handle an error.
-		try {
-			// Send the confirmed draft to the ticket request endpoint as JSON. It creates a request the
-			// administrator can review and returns the ticket details.
-			const ticket = await api("/tickets/requests", { method: "POST", body: JSON.stringify(payload) });
-			// Hide submit.
-			submit.hidden = true;
-			// Show link.
-			link.hidden = false;
-			// Show text combining “Ticket” with ticket number of ticket as plain text in note.
-			note.textContent = `Ticket ${ticket.ticket_number} submitted for review.`;
-		// Use these recovery steps if the code above raises an error.
-		} catch (error) {
-			// Show message of error if error instanceof API error, otherwise “The request was interrupted. Retry submitting this ticket.” as plain text in note.
-			note.textContent = error instanceof ApiError ? error.message : "The request was interrupted. Retry submitting this ticket.";
-			// Enable submit.
-			submit.disabled = false;
-			// Run this step if error instanceof API error and status code of error equals 422.
-			if (error instanceof ApiError && error.statusCode === 422) {
-				// Enable subject.
-				subject.disabled = false;
-				// Enable details.
-				details.disabled = false;
-			}
-		}
-	});
-	// Return form to the caller.
-	return form;
-}
-
 // Build the chat list and mark the active conversation. Each row has an action to open it and controls that
 // act on that conversation ID.
 function renderAssistantChats() {
@@ -1420,7 +1349,7 @@ async function openAssistantChat(conversationId) {
 			// Run this step if role of question equals “user” and role of reply equals “assistant”.
 			if (question?.role === "user" && reply?.role === "assistant") {
 				// Render assistant result using content of question, content of reply, sources of reply.
-				renderAssistantResult(question.content, reply.content, reply.sources, false, [], reply.calendar_event_drafts);
+				renderAssistantResult(question.content, reply.content, reply.sources, false, [], reply.calendar_event_drafts, reply.action_tickets);
 				// Save a list made by transforming each item in the items in sources of reply or, if that is empty or false, an empty list that satisfy type of source equals “google_document” into ID of source as doc IDs.
 				const docIds = (reply.sources || []).filter((source) => source.type === "google_document").map((source) => source.id);
 				// Run this step if length of doc IDs.
@@ -1554,7 +1483,7 @@ async function submitAssistantMessage(event) {
 		// Clear the composer after a successful response so the user can type the next message.
 		assistantPrompt.value = "";
 		// Render assistant result using message, answer of result, sources of result.
-		renderAssistantResult(message, result.answer, result.sources, false, result.action_requests, result.calendar_event_drafts, result.ticket_draft, result.document_draft);
+		renderAssistantResult(message, result.answer, result.sources, false, result.action_requests, result.calendar_event_drafts, result.action_tickets);
 		// Save find on assistant chats using conversation ID of chat equals active assistant chat ID as saved.
 		const saved = assistantChats.find((chat) => chat.conversation_id === activeAssistantChatId);
 		// Run this step if saved and title of saved equals “New chat”.
@@ -2331,7 +2260,9 @@ function renderGoogleConnection() {
 		// Run this step if the opposite of connected of Google connection.
 		if (!googleConnection.connected) {
 			// Show “No Google account is connected.” as plain text in state.
-			state.textContent = "No Google account is connected.";
+			state.textContent = googleConnection.identity_conflict
+				? "This Google account is linked to another P3 user. Connect your own dedicated Google account."
+				: "No Google account is connected.";
 			// Add connection button using “Connect Google”, the steps below to actions.
 			actions.append(connectionButton("Connect Google", () => {
 				// Assign on location of window using “/google/oauth/start”.
@@ -2381,7 +2312,13 @@ function renderGoogleConnection() {
 		// Show text combining “Connected as” with account email of Google connection or, if that is empty or false, “Google account” if service equals “calendar”, otherwise text combining “Connected as” with account email of Google connection or, if that is empty or false, “Google account” as plain text in state.
 		state.textContent = service === "calendar"
 			? `Connected as ${googleConnection.account_email || "Google account"}. P3 adds events only after you confirm.`
-			: `Connected as ${googleConnection.account_email || "Google account"}. Access is read-only.`;
+			: `Connected as ${googleConnection.account_email || "Google account"}. ${googleConnection.drive_write_available
+				? "P3 can create Docs you approve." : "Grant creation access to approve Google Docs tickets."}`;
+		if (service === "drive" && !googleConnection.drive_write_available && currentUser?.permissions.includes("document.create")) {
+			actions.append(connectionButton("Grant Google Doc creation access", () => {
+				window.location.assign("/google/oauth/start?drive_write=true");
+			}));
+		}
 		// Add connection button using “Disconnect”, start without using the result of disconnect Google, no to actions.
 		actions.append(connectionButton("Disconnect", () => void disconnectGoogle(), false, "quiet-button"));
 	}
@@ -2558,8 +2495,12 @@ function renderP3Documents() {
 	const empty = document.getElementById("document-empty");
 	// Replace the contents of list with an empty list.
 	list.replaceChildren();
-	// Repeat these steps for each item in p3 documents.
-	for (const item of p3Documents) {
+	// Filter the authorized catalogue already returned by P3. A browser filter cannot add access.
+	const owner = document.getElementById("company-document-owner").value;
+	const provider = document.getElementById("company-document-provider").value;
+	const visible = p3Documents.filter((item) => (!owner || item.owner_user_id === owner)
+		&& (!provider || item.provider === provider));
+	for (const item of visible) {
 		// Save a new “li” page element as row.
 		const row = document.createElement("li");
 		// Save a new “div” page element as copy.
@@ -2579,13 +2520,33 @@ function renderP3Documents() {
 		// Set class name of source to “document-source”.
 		source.className = "document-source";
 		// Show source of item as plain text in source.
-		source.textContent = item.source;
+		const access = item.access_granted_until
+			? `Temporary read access until ${formatDate(item.access_granted_until)}` : item.access_status;
+		source.textContent = `${item.owner_name} · ${item.source} · ${access}`;
 		// Add title to copy.
 		copy.append(title, excerpt, source);
 		// Save a new “div” page element as actions.
 		const actions = document.createElement("div");
 		// Set class name of actions to “document-row-actions”.
 		actions.className = "document-row-actions";
+		const requestReference = () => connectionButton("Copy request reference", async () => {
+			await navigator.clipboard.writeText(item.document_id);
+			setMessage(document.getElementById("documents-message"), "Document reference copied.");
+		}, false, "quiet-button");
+		if (item.provider === "google") {
+			actions.append(connectionButton("Open in P3", () => void openDocumentDetail(item.title, item.source,
+				() => api(`/company-documents/google/${encodeURIComponent(item.document_id)}`)), false, "quiet-button"));
+			const googleLink = googleDocumentLink(item.file_id, "Open in Google Docs");
+			if (googleLink) actions.append(googleLink);
+			if (item.can_prepare_share) {
+				const share = connectionButton("Prepare CEO share", () => void prepareCompanyShare(item, share), false, "quiet-button");
+				actions.append(share);
+			}
+			if (item.can_copy_request_reference) actions.append(requestReference());
+			row.append(copy, actions);
+			list.append(row);
+			continue;
+		}
 		// Add connection button using “Open”, start without using the result of open p3 document using document ID of item, no to actions.
 		actions.append(connectionButton("Open", () => void openP3Document(item.document_id), false, "quiet-button"));
 		// Save a new “a” page element as download.
@@ -2600,6 +2561,9 @@ function renderP3Documents() {
 		download.setAttribute("aria-label", `Download ${item.title}`);
 		// Add download to actions.
 		actions.append(download);
+		if (item.owner_user_id === currentUser?.user_id && item.source === "P3 library") {
+			actions.append(requestReference());
+		}
 		// Run this step if can withdraw import of item.
 		if (item.can_withdraw_import) {
 			// Add connection button using “Withdraw import”, start without using the result of withdraw drive import using document ID of item, no to actions.
@@ -2611,9 +2575,29 @@ function renderP3Documents() {
 		list.append(row);
 	}
 	// Set hidden of empty to length of p3 documents is greater than 0.
-	empty.hidden = p3Documents.length > 0;
+	empty.hidden = visible.length > 0;
 	// Show text combining length of p3 documents, “document” if length of p3 documents equals 1, otherwise “documents” as plain text in the page element identified by “document-load-state”.
-	document.getElementById("document-load-state").textContent = `${p3Documents.length} ${p3Documents.length === 1 ? "document" : "documents"}`;
+	document.getElementById("document-load-state").textContent = `${visible.length} ${visible.length === 1 ? "document" : "documents"}`;
+}
+
+async function prepareCompanyShare(item, button) {
+	const account = currentUser;
+	const message = document.getElementById("documents-message");
+	button.disabled = true;
+	try {
+		await api(`/action-tickets/company-google/${encodeURIComponent(item.document_id)}/share`, { method: "POST" });
+		if (currentUser !== account) return;
+		replaceRoute("tickets");
+		await routeToCurrentPage();
+	} catch (error) {
+		if (currentUser === account) displayApiError(error, message);
+	} finally {
+		button.disabled = false;
+	}
+}
+
+for (const id of ["company-document-owner", "company-document-provider"]) {
+	document.getElementById(id).addEventListener("change", renderP3Documents);
 }
 
 // Draw drive documents.
@@ -2643,7 +2627,10 @@ function renderDriveDocuments() {
 		// Set class name of source to “document-source”.
 		source.className = "document-source";
 		// Show source of file as plain text in source.
-		source.textContent = file.source;
+		source.textContent = [
+			file.storage_provider || file.source, file.connection_name, file.access_status,
+			file.created_at ? `Created ${formatDate(file.created_at)}` : "", `ID ${file.file_id}`,
+		].filter(Boolean).join(" · ");
 		// Add title to copy.
 		copy.append(title, source);
 		// Save a new “div” page element as actions.
@@ -2651,7 +2638,9 @@ function renderDriveDocuments() {
 		// Set class name of actions to “document-row-actions”.
 		actions.className = "document-row-actions";
 		// Add connection button using “Open”, start without using the result of open drive document using file ID of file, no to actions.
-		actions.append(connectionButton("Open", () => void openDriveDocument(file.file_id), false, "quiet-button"));
+		const googleLink = googleDocumentLink(file.file_id, "Open in Google Docs");
+		if (googleLink) actions.append(googleLink);
+		actions.append(connectionButton("Open in P3", () => void openDriveDocument(file.file_id), false, "quiet-button"));
 		// Add connection button using “Import for CEO”, start without using the result of publish drive import using file, current target of event, no to actions.
 		actions.append(connectionButton("Import for CEO", (event) => void publishDriveImport(file, event.currentTarget), false, "quiet-button"));
 		// Add connection button using “Remove”, start without using the result of remove drive file using file ID of file, no to actions.
@@ -2888,7 +2877,7 @@ async function loadDocuments() {
 	// Try these steps so the recovery block can handle an error.
 	try {
 		// Save text combining “/documents?q=” with encode uri component using query if query, otherwise “/documents” as path.
-		const path = query ? `/documents?q=${encodeURIComponent(query)}` : "/documents";
+		const path = query ? `/company-documents?q=${encodeURIComponent(query)}` : "/company-documents";
 		// Save the result after waiting for the server response for path as result.
 		const result = await api(path);
 		// Ignore the result if a newer action replaced the document request ID or the user signed out during the
@@ -2896,6 +2885,11 @@ async function loadDocuments() {
 		if (requestId !== documentRequestId || !currentUser) return;
 		// Set p3 documents to items of result.
 		p3Documents = result.items;
+		const ownerSelect = document.getElementById("company-document-owner");
+		const currentOwner = ownerSelect.value;
+		ownerSelect.replaceChildren(new Option("All owners", ""),
+			...result.owners.map((owner) => new Option(owner.name, owner.id)));
+		if (result.owners.some((owner) => owner.id === currentOwner)) ownerSelect.value = currentOwner;
 		// Render p3 documents.
 		renderP3Documents();
 		// Set message using message, “”.
@@ -2960,11 +2954,28 @@ async function loadOwnAccessRequests() {
 		// Save a new “p” page element as summary.
 		const summary = document.createElement("p");
 		// Show text combining “· document” with request ID of request, document ID of request, status of request, format date using expires at of request as plain text in summary.
-		summary.textContent = `${request.request_id} · document ${request.document_id} · ${request.status} · expires ${formatDate(request.expires_at)}`;
+		const grantExpired = request.grant_expires_at && Date.parse(request.grant_expires_at) <= Date.now();
+		const status = request.status === "executed" ? (grantExpired ? "Access expired" : "Access granted")
+			: { rejected: "Declined", failed: "Access unavailable", pending: "Pending", approved: "Approved" }[request.status] || request.status;
+		summary.textContent = `${request.document_title || request.document_id} · ${status} · ${request.request_id}`;
 		// Add summary to item.
 		item.append(summary);
-		// Run this step if status of request equals “approved”.
-		if (request.status === "approved") {
+		const details = document.createElement("p");
+		const resource = request.provider === "google" ? "Google Drive" : "P3 library";
+		details.textContent = `${resource} read access · ${request.justification || ""} · Submitted ${formatDate(request.created_at)}`;
+		item.append(details);
+		if (request.execution_message) {
+			const outcome = document.createElement("p");
+			outcome.textContent = request.execution_message;
+			item.append(outcome);
+		}
+		if (request.grant_expires_at) {
+			const expiry = document.createElement("p");
+			expiry.textContent = `Grant ${grantExpired ? "expired" : "expires"} ${formatDate(request.grant_expires_at)}`;
+			item.append(expiry);
+		}
+		// Legacy approvals may still be activated through the original API.
+		if (request.status === "approved" && request.provider !== "google") {
 			// Save a new “button” page element as execute.
 			const execute = document.createElement("button");
 			// Set type of execute to “button”.
@@ -3013,85 +3024,47 @@ async function loadOwnAccessRequests() {
 	}
 }
 
-// Load approval queue.
+async function loadAccessCatalogue() {
+	const selector = document.getElementById("access-request-document");
+	const account = currentUser;
+	const result = await api("/access-requests/catalogue");
+	if (currentUser !== account) return;
+	const options = result.items.map((item) => new Option(item.title, item.document_id));
+	selector.replaceChildren(new Option("Choose a synthetic document", ""), ...options);
+}
+
 async function loadApprovalQueue() {
-	// Find the HTML element whose id is approval-queue and keep it as list. Later code can read or update this
-	// element without searching the page again.
 	const list = document.getElementById("approval-queue");
-	// Find the HTML element whose id is approvals-message and keep it as message. Later code can read or
-	// update this element without searching the page again.
 	const message = document.getElementById("approvals-message");
-	// Replace the contents of list with an empty list.
-	list.replaceChildren();
-	// Set message using message, “Loading pending requests…”.
-	setMessage(message, "Loading pending requests…");
-	// Try these steps so the recovery block can handle an error.
+	const account = currentUser;
 	try {
-		// Save the result after waiting for the server response for “/admin/approvals” as result.
 		const result = await api("/admin/approvals");
-		// Repeat these steps for each request in items of result or, if that is empty or false, an empty list.
-		for (const request of result.items || []) {
-			// Save a new “li” page element as item.
-			const item = document.createElement("li");
-			// Save a new “p” page element as summary.
-			const summary = document.createElement("p");
-			// Show text combining “Requester” with requester name of request, requester identity of request, action of request, document title of request or, if that is empty or false, “unavailable”, document ID of request, grant duration hours of request, format date using expires at of request as plain text in summary.
-			summary.textContent = `Requester ${request.requester_name} (${request.requester_identity}) · ${request.action} · document ${request.document_title || "unavailable"} (${request.document_id}) · ${request.grant_duration_hours} hours · expires ${formatDate(request.expires_at)}`;
-			// Save a new “p” page element as justification.
-			const justification = document.createElement("p");
-			// Show text combining “Justification:” with justification of request as plain text in justification.
-			justification.textContent = `Justification: ${request.justification}`;
-			// Save a new “div” page element as actions.
-			const actions = document.createElement("div");
-			// Set class name of actions to “integration-actions”.
-			actions.className = "integration-actions";
-			// Repeat these steps for each decision in a list containing “approve”, “reject”.
-			for (const decision of ["approve", "reject"]) {
-				// Save a new “button” page element as button.
-				const button = document.createElement("button");
-				// Set type of button to “button”.
-				button.type = "button";
-				// Set class name of button to “secondary-button” if decision equals “approve”, otherwise “quiet-button”.
-				button.className = decision === "approve" ? "secondary-button" : "quiet-button";
-				// Show “Approve” if decision equals “approve”, otherwise “Reject” as plain text in button.
-				button.textContent = decision === "approve" ? "Approve" : "Reject";
-				// Listen for “click” events on button and run the code provided when they happen.
-				button.addEventListener("click", async () => {
-					// Disable button.
-					button.disabled = true;
-					// Try these steps so the recovery block can handle an error.
-					try {
-						// The result after waiting for the server response for text combining “/admin/approvals/” with encode uri component using request ID of request.
-						await api(`/admin/approvals/${encodeURIComponent(request.request_id)}/decision`, {
-							// Use “POST” for method.
-							method: "POST", body: JSON.stringify({ decision }),
-						});
-						// Set message using message, “Request approved.” if decision equals “approve”, otherwise “Request rejected.”.
-						setMessage(message, decision === "approve" ? "Request approved." : "Request rejected.");
-						// The result after waiting for load approval queue.
-						await loadApprovalQueue();
-					// Use these recovery steps if the code above raises an error.
-					} catch (error) {
-						// Enable button.
-						button.disabled = false;
-						// Display API error using error, message.
-						displayApiError(error, message);
-					}
+		if (currentUser !== account) return;
+		list.replaceChildren();
+		for (const request of result.items) {
+			const google = request.provider === "google";
+			const title = google ? "Google document access request" : "Document access request";
+			const details = [
+				["Requested by", request.requester_name], ["Requested document", request.document_title || "Unavailable"],
+				["Permission", `Read access · ${request.grant_duration_hours} hours`], ["Reason", request.justification],
+				["Submitted", formatDate(request.created_at)], ["Request ID", request.request_id],
+			];
+			if (google) details.push(["Google permission", "Google Drive must confirm reader access with an expiration."]);
+			const card = requestCard(title, "pending", details);
+			requestDecisionButtons(card, "Grant access", "Decline access", async (approve) => {
+				const result = await api(`/admin/approvals/${encodeURIComponent(request.request_id)}/decision`, {
+					method: "POST", body: JSON.stringify({ decision: approve ? "approve" : "reject", activate: approve }),
 				});
-				// Add button to actions.
-				actions.append(button);
-			}
-			// Add summary to item.
-			item.append(summary, justification, actions);
-			// Add item to list.
-			list.append(item);
+				const status = result.status === "executed" ? "granted" : result.status === "rejected" ? "declined" : result.status;
+				const outcome = result.execution_message || (approve ? "Temporary read access is active." : "Request declined.");
+				card.replaceWith(requestCard(title, status, result.execution_message ? [...details, ["Outcome", outcome]] : details));
+				setMessage(message, outcome);
+			});
+			list.append(card);
 		}
-		// Set message using message, “Review each exact proposal before deciding.” if child element count of list, otherwise “No pending requests.”.
-		setMessage(message, list.childElementCount ? "Review each exact proposal before deciding." : "No pending requests.");
-	// Use these recovery steps if the code above raises an error.
+		setMessage(message, list.childElementCount ? "" : "No pending document access requests.");
 	} catch (error) {
-		// Display API error using error, message.
-		displayApiError(error, message);
+		if (currentUser === account) displayApiError(error, message);
 	}
 }
 
@@ -3120,7 +3093,7 @@ async function loadAuditEvents() {
 			// Save a new “p” page element as summary.
 			const summary = document.createElement("p");
 			// Show text combining “·” with created at of event, operation of event, outcome of event, actor user ID of event, correlation ID of event, result count of event, text combining “·” with reason code of event if reason code of event, otherwise “” as plain text in summary.
-			summary.textContent = `${event.created_at} · ${event.operation} · ${event.outcome} · actor ${event.actor_user_id} · correlation ${event.correlation_id} · results ${event.result_count}${event.reason_code ? ` · ${event.reason_code}` : ""}`;
+			summary.textContent = `${event.created_at} · ${event.operation} · ${event.outcome} · actor ${event.actor_user_id} · correlation ${event.correlation_id} · results ${event.result_count}${event.target_id ? ` · ${event.target_type} ${event.target_id}` : ""}${event.reason_code ? ` · ${event.reason_code}` : ""}`;
 			// Add summary to item.
 			item.append(summary);
 			// Add item to list.
@@ -3178,7 +3151,7 @@ async function openDocumentDetail(title, source, request) {
 		// Show title of result as plain text in title node.
 		titleNode.textContent = result.title;
 		// Show source of result as plain text in source node.
-		sourceNode.textContent = result.source;
+		sourceNode.textContent = result.owner_name ? `${result.source} · ${result.owner_name}` : result.source;
 		// Show body of result as plain text in body node.
 		bodyNode.textContent = result.body;
 		// Set message using message, “”.
@@ -3320,7 +3293,16 @@ async function routeToCurrentPage(shouldFocus = true) {
 	// tickets.
 	let page = window.location.hash.slice(1);
 	// Save a record with requests, approvals, audit as page permissions.
-	const pagePermissions = { requests: "access_request.create", approvals: "action_approval.review", audit: "audit.read" };
+	const permissions = currentUser.permissions || [];
+	if (page === "approvals") {
+		page = "requests";
+		replaceRoute(page);
+	}
+	const pagePermissions = { audit: "audit.read" };
+	if (page === "requests" && !permissions.includes("access_request.create") && !permissions.includes("action_approval.review")) {
+		page = "assistant";
+		replaceRoute(page);
+	}
 	// Run this step if page of page permissions and the opposite of whether permissions of current user or, if that is empty or false, an empty list contains page of page permissions.
 	if (pagePermissions[page] && !(currentUser.permissions || []).includes(pagePermissions[page])) {
 		// Set page to “assistant”.
@@ -3359,7 +3341,8 @@ async function routeToCurrentPage(shouldFocus = true) {
 	// the content after navigation.
 	if (shouldFocus) title.focus();
 	// Run this step if page equals “tickets”.
-	if (page === "tickets") await loadTickets();
+	if (page === "tickets") await loadActionTickets();
+	if (page === "support") await loadTickets();
 	// Run this step if page equals “calendar”.
 	if (page === "calendar") {
 		// Render calendar.
@@ -3387,11 +3370,19 @@ async function routeToCurrentPage(shouldFocus = true) {
 	}
 	// Run this step if page equals “requests”.
 	if (page === "requests") {
-		// Try these steps so the recovery block can handle an error.
-		try { await loadOwnAccessRequests(); } catch (error) { displayApiError(error, document.getElementById("access-request-message")); }
+		const canRequest = permissions.includes("access_request.create");
+		const canReview = permissions.includes("action_approval.review");
+		document.getElementById("document-requester-section").hidden = !canRequest || canReview;
+		document.getElementById("document-review-section").hidden = !canReview;
+		if (canReview) await loadApprovalQueue();
+		else if (canRequest) {
+			try {
+				await Promise.all([loadAccessCatalogue(), loadOwnAccessRequests()]);
+			} catch (error) {
+				displayApiError(error, document.getElementById("access-request-message"));
+			}
+		}
 	}
-	// Run this step if page equals “approvals”.
-	if (page === "approvals") await loadApprovalQueue();
 	// Run this step if page equals “audit”.
 	if (page === "audit") await loadAuditEvents();
 }
@@ -3448,6 +3439,7 @@ async function initialize() {
 					// Use “Google did not grant permission to view and add events on your prima…” for calendar scope missing.
 					calendar_scope_missing: "Google did not grant permission to view and add events on your primary calendar. Reconnect and approve the Calendar permission.",
 					// Use “Google did not grant read-only Drive access. Reconnect and approve t…” for drive scope missing.
+					drive_write_scope_missing: "Google did not grant permission to create Docs. Reconnect the same account and approve creation access.",
 					drive_scope_missing: "Google did not grant read-only Drive access. Reconnect and approve the requested Drive permission.",
 					// Use “Google did not grant the requested Calendar and read-only Drive perm…” for calendar and drive scopes missing.
 					calendar_and_drive_scopes_missing: "Google did not grant the requested Calendar and read-only Drive permissions. Reconnect and approve both permissions.",
@@ -3461,6 +3453,7 @@ async function initialize() {
 					invalid_userinfo: "Google sign-in did not include the account identifier P3 needs. Try connecting again.",
 					// Use “Google returned an account that does not match the saved authorizati…” for identity mismatch.
 					identity_mismatch: "Google returned an account that does not match the saved authorization. Reconnect and confirm the intended account.",
+					identity_in_use: "That Google account is linked to another P3 user. Choose your own dedicated Google account.",
 					// Use “The Google connection changed while you were reconnecting. Try again…” for connection changed.
 					connection_changed: "The Google connection changed while you were reconnecting. Try again.",
 					// Use “Google did not provide offline access for future Calendar and Drive …” for missing refresh token.
@@ -3484,7 +3477,7 @@ async function initialize() {
 			// Set message using app message, OAuth result of messages, OAuth result equals “error”.
 			setMessage(appMessage, messages[oauthResult], oauthResult === "error");
 			// Replace state on history of window using no value, “”, text combining “#calendar” with pathname of location of window.
-			window.history.replaceState(null, "", `${window.location.pathname}#calendar`);
+			window.history.replaceState(null, "", `${window.location.pathname}${window.location.hash === "#documents" ? "#documents" : "#calendar"}`);
 		}
 		// Show authenticated using user of result.
 		showAuthenticated(result.user);
@@ -3730,7 +3723,8 @@ document.getElementById("access-request-form").addEventListener("submit", async 
 		// Save the result after waiting for the server response for “/access-requests” as result.
 		const result = await api("/access-requests", { method: "POST", body: JSON.stringify({
 			// Use input value of the page element identified by “access-request-document” with spaces removed from the ends for document ID.
-			document_id: document.getElementById("access-request-document").value.trim(),
+			document_id: document.getElementById("access-request-reference").value.trim()
+				|| document.getElementById("access-request-document").value,
 			// Use input value of the page element identified by “access-request-justification” for justification.
 			justification: document.getElementById("access-request-justification").value,
 		}) });
@@ -3759,6 +3753,15 @@ document.getElementById("close-document-detail").addEventListener("click", () =>
 	document.getElementById("document-detail-panel").hidden = true;
 	// Run this step if document return focus instanceof html element.
 	if (documentReturnFocus instanceof HTMLElement) documentReturnFocus.focus();
+});
+
+// Refresh the request status when a person returns to an already open tracking tab.
+document.addEventListener("visibilitychange", () => {
+	if (!currentUser || document.visibilityState !== "visible") return;
+	if (window.location.hash === "#tickets") void loadActionTickets();
+	if (window.location.hash === "#requests" && !currentUser.permissions.includes("action_approval.review")) {
+		void loadOwnAccessRequests().catch((error) => displayApiError(error, document.getElementById("access-request-message")));
+	}
 });
 
 // Listen for “hashchange” events on window and run the code provided when they happen.

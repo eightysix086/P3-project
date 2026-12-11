@@ -316,10 +316,9 @@ def test_nonexistent_resource_request_does_not_confirm_document_existence(
         # Give this call a record with “X-CSRF-Token” for headers.
         headers={"X-CSRF-Token": csrf},
     )
-    # Expect HTTP 201, the status used when the server saves a new resource.
-    assert response.status_code == 201
-    # Fail this check unless “status” in JSON on response equals “pending”.
-    assert response.json()["status"] == "pending"
+    # Unknown and uncatalogued IDs receive the same generic response.
+    assert response.status_code == 404
+    assert response.json()["detail"] == "This document is unavailable in the request catalogue."
 
 
 # Check that access request CSRF denial is audited without creating request.

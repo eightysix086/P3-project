@@ -235,3 +235,304 @@ Michael and John have no Google connection in the isolated database. Their live 
 - Regression proof for retrieval, temporary access intent and saved Calendar cards. [Assistant tests](tests/test_assistant.py) · [Retrieval unit tests](tests/test_assistant_rag_unit.py) · [Scoped workflow tests](tests/test_assistant_remediation.py) · [Browser tests](tests/test_browser_interactions.py)
 
 The two reported defects are corrected and verified against the running demo. The evidence supports a Bob demonstration using real Google and Ollama, with local role separation exercised independently across all three accounts. The previous reports and development data were preserved. [Persistent progress checklist](docs/application-debugging-progress.md)
+
+## 9. Employee Calendar requests and administrator approval — 8 December 2026
+
+The assistant now recognizes the reported “crate meeting” wording and a title placed after the time range. It resolves the date and time in the browser’s supplied time zone and submits the event details as a pending request. It does not ask Google for an existing event to justify creating a new one. Calendar reads and scheduling use different paths. Requests to move, edit, or cancel an existing Google event direct the user to Google Calendar.
+
+The meeting card takes its layout from the reference screenshot. It shows a status badge, the exact meeting details and time offset, requester, approver, target calendar, request ID, and submission time. John sees the saved card in chat and the current status in **My requests**. Bob can approve or decline from **Approvals**. Declined, expired, failed, and executed requests remain visible for tracking.
+
+### Approval policy and controls
+
+| Operation | Required authorization |
+| --- | --- |
+| Employee creates a meeting through the assistant | A different active administrator with the existing approval-review grant must approve. The employee must retain the Calendar create grant and the same Google connection. |
+| Administrator or Support adds an event to their own connected Calendar | The account needs the Calendar create grant and must confirm the stored proposal. Support cannot review an employee’s request. |
+| Read Calendar and other permitted resources | Existing session, resource, and provider permission checks apply. No new approval step. |
+| Create an ordinary support ticket | Existing ticket permissions apply. The Calendar workflow does not change ordinary ticket creation or the separate ticket-request review process. |
+| Request temporary document access | Existing document request, human review, and grant activation flow. |
+
+Migration `20261208_0020` extends the existing Calendar approval table rather than creating a second approval store. The decision endpoint accepts only an approve or decline value. The event parameters and the requester’s Google identity were already stored when the request was submitted. PostgreSQL records the decision once and claims the approval once before the outbound create call. The executor checks current permissions and uses the requester’s Google credentials. Its stable event ID provides a way to match a Google result to the original request. OAuth credentials and Google subject IDs stay on the server.
+
+### Visible browser and live Google verification
+
+| Scenario | Request ID | Verified result |
+| --- | --- | --- |
+| John entered the original prompt for **fake test 2**, 10 December 2026, 14:00–15:00 CET | `81f91df5-cec4-5735-bcc5-624b27a90b8e` | John saw Pending. Bob approved through the website. John then saw Executed in My requests. A live Google lookup by draft ID found one matching event in John’s primary calendar and zero in Bob’s distinct primary calendar. The title and times matched and the event had no attendees. |
+| Bob declined **P3 decline verification 1208**, 10 December 2026, 16:00–16:30 CET | `e52f5b98-6e3d-5bb3-a93d-f6ad9eaee23c` | Bob saw Declined. John saw Declined in My requests. A live Google lookup found zero matches in either calendar. |
+| Michael signed in as Support | — | The site hid the Approvals link. The Calendar review API returned HTTP 403, and his own request list did not expose John’s records. |
+
+The approved PostgreSQL row recorded John as owner, Bob as reviewer, and a single consumption and completion. The audit trail recorded `google.calendar.request` by John, `google.calendar.review` by Bob, and `google.calendar.create` by John. The declined row recorded Bob’s decision and remained unconsumed. Its audit trail recorded submission and review without a create event. Both trails can be joined to their requests by the IDs above. The approved disposable event was left in John’s calendar for inspection.
+
+### Regression coverage and limits
+
+The complete regression suite passed all 213 tests against isolated PostgreSQL with Chromium enabled. New cases cover the original wording, unchanged parameters, pending requests staying local, owner-only tracking, unauthorized reviews, expiry, replay, and a changed Google account at execution time. The existing browser tests also cover the separate personal Calendar confirmation and ordinary ticket review flows.
+
+Employee requests currently support meeting creation with no guest addresses. The parser accepts supported everyday scheduling forms and asks for clarification when it cannot resolve the details. New requests expire after 24 hours or at the scheduled start, whichever comes first. If the process is interrupted between reserving the write and recording Google’s response, the approval cannot be reused. Check the original calendar and audit entries before submitting another request in that case.
+
+
+## 10. Requesting-user action tickets and administrator document access — 9 December 2026
+
+This section updates the approval policy tested in section 9. **Tickets** is now the requesting user’s action history. **Support tickets** preserves the original IT support records and routes. **Access requests** combines the previous Requests and Approvals destinations into one role-aware workspace for document access.
+
+### How the workflows work now
+
+- The assistant recognizes the demonstrated December-first date, along with day-first dates and the earlier “crate meeting” wording. For a supported write it stores an action ticket with the original prompt, exact parameters, operation, target account or service, requesting user and roles, plan, expiry, decision and outcome. The card appears in chat and in Tickets. The owner chooses **Approve & execute** or **Decline**. The assistant presents authorized reads without an action ticket and explains unsupported edits or deletions.
+- A server-side allow-list supports Calendar event creation, internal document creation and opening a support record. The decision API accepts a decision only. A guarded PostgreSQL update claims the exact ticket once, and the backend revalidates the parameters, current permissions and target. Calendar execution uses the original requester’s connected Google account and a stable event identifier. A decline performs no write. A timeout or crash cannot turn an already claimed ticket back into a pending one.
+- Document access uses the existing access request, review, execution and personal grant tables. Only intentionally catalogued synthetic documents can be requested. The catalogue exposes the title and ID, while the document body remains subject to access checks before review. An authorized separate reviewer can grant eight hours of read access to that specific document or decline it. The website activates a grant in the same transaction as the approval. No grant reaches private Google resources.
+- Migration `20261209_0021` adds `assistant_action_tickets` and chat references without deleting support, Calendar or document access records. Old pending administrator Calendar proposals remain historical records. They cannot execute through the corrected approval flow.
+
+### Actual Ollama configuration and runtime
+
+| Field | Verified value |
+| --- | --- |
+| Family, architecture and identifier | Qwen3.5, `qwen3_5`, exact model `qwen3.5:9b` |
+| Model version metadata | The served tag is the 9B variant with local model ID `d63f830f28d5`. Ollama did not expose a separate model revision number. |
+| Parameters and quantization | 9.7 billion parameters, NVFP4 |
+| Storage | 7.6 GB as reported by `ollama list` |
+| Context | `ollama show` reported a model context capacity of 262,144 tokens. `ollama ps` during the live P3 summary showed a loaded context of 4,096 tokens. The app supplied no context override. |
+| Output | The provider sends `num_predict=600` and disables thinking for this app. |
+| Inference | Local Ollama over loopback. During the live summary `ollama ps` showed the model on 100% GPU with the MLX runner. Ollama version was 0.40.19. Calendar writes still contact Google. |
+
+The values come from the local configuration, the model payload in [assistant_provider.py](backend/app/assistant_provider.py), and `ollama list`, `ollama show qwen3.5:9b`, and `ollama ps` captured during the live summary. No model was downloaded or switched.
+
+### Visible browser and independently verified results
+
+All live requests below used the running portal with a visible Chromium window. PostgreSQL records and audit events were checked separately. For Calendar, a live lookup by the stable draft identifier checked both John’s and Bob’s distinct Google accounts.
+
+| Scenario | Record | Verified outcome |
+| --- | --- | --- |
+| John confirmed the exact **Company Meeting** prompt | `adca5107-9240-51e9-80e6-1ff936e877b5` | Executed. Google returned one event on John’s primary Calendar for 10 December 2026, 14:00–15:00 CET, and zero on Bob’s. The event had no attendees. |
+| John declined **P3 owner decline** from Tickets | `c318353f-f0c6-5119-8a4f-3e6131045cee` | Declined. Live Google returned zero matching events on either calendar. |
+| Michael confirmed an internal document | `355acf56-7fb5-41ce-8ff5-7e9a2cccdf85` | Executed. The database shows Michael as author and contains the approved text. |
+| Bob confirmed his own internal document | `06af7196-4719-419f-bf58-51c89d4b6120` | Executed. The database shows Bob as author and contains the approved text. |
+| John requested the synthetic Strategy Snapshot | `7c7c2595-5837-4e2e-8f0f-96a3341ab129` | Direct read returned 404 before review. Bob granted access in the browser. The database shows one timed read grant and John then retrieved and summarized the document using local Ollama. |
+| Michael requested the synthetic Risk Summary | `2d25e05b-d9bb-48be-a056-210b103edff2` | Bob declined access. The database contains no grant and Michael’s direct read still returned 404. |
+| Read and audit history | See the linked request IDs above | John’s summary returned the authorized document as a source without an action ticket. The audit trail recorded each proposal, decision and confirmed execution. Declined actions had no execution record. |
+
+Screenshots use the portal’s original palette and the reference images’ status badges, grouped fields, and paired decisions. The connected Google email is redacted in the Calendar images.
+
+- [Pending owner action ticket and decision buttons](docs/evidence/action-ticket-pending.png)
+- [Confirmed Calendar action in Tickets](docs/evidence/action-ticket-executed.png)
+- [Document access review and grant controls](docs/evidence/document-access-review.png)
+
+### Regression coverage and limits
+
+The complete regression suite passed all 216 tests against isolated PostgreSQL with Chromium enabled. Tests cover each owner role, altered parameters, CSRF, an administrator trying to approve another user’s ticket, simultaneous approvals, expiry, decline, revoked permissions and a changed Google account at execution. Existing support and document access tests still run.
+
+The assistant does not execute Calendar updates or cancellations, document edits or deletions, or support record updates. For document creation it needs the exact body in the prompt before it can create an executable ticket. P3 records a failed or uncertain provider outcome without an automatic retry. If execution remains unconfirmed, check the target by the original ticket ID before preparing another. The disposable approved meeting and demo records remain available for inspection.
+
+## 11. Natural-language acceptance retest — 9 December 2026
+
+### Reproduced failures and corrections
+
+| Bob’s exact prompt | Observed before the fix | What changed |
+| --- | --- | --- |
+| “Create a document called Company X Security Report containing five cybersecurity recommendations.” | Asked for exact document content and produced no ticket. | A short, tool-free request to Qwen drafts the document. Ollama’s JSON schema constrains the response and P3 validates the title and body. Explicitly supplied text can still be saved verbatim. |
+| “Create a support ticket because my computer cannot connect to the company network.” | HTTP 403. Bob lacked the employee permission for ordinary ticket creation. | The model turns the plain-language problem into a factual title and description. A narrow administrator grant allows only an owner-confirmed assistant action to create the support record. The ordinary endpoint retains its existing access rule. |
+| “Summarize the company documents I have access to.” | Returned no relevant information. The retrieval path treated the whole phrase as a title/topic query. | Broad overview requests enumerate authorized records using the Documents page’s visibility rules. Named requests still use title-aware retrieval. The overview includes bounded excerpts, numbered citations and a coverage statement. |
+
+Generation and retrieval remain distinct. The model generates proposed text without write tools. A state-changing action still requires a persisted, validated, owner-confirmed ticket. The executor checks live permissions and reuses the saved parameters. In a source-based draft, P3 binds the cited internal documents to the ticket and checks them again before execution. Losing access hides the draft content and prevents saving it. Private Google Docs may be summarized in the requesting user’s chat when selected, connected and opted in. Grounded draft authoring uses the internal library, so this workflow cannot copy private Google Docs into the shared company library. Natural-language access requests identify a synthetic catalogue document by name and still require an independent review.
+
+### Local model measurements
+
+The running app still uses local Qwen3.5 `qwen3.5:9b`, a 600-token output limit and an observed runner context of 4,096 tokens. No cloud API or new model was used. The initial benchmark sent the same synthetic 1,298-token prompt three times with a 250-token output allowance. Each response ended normally after 140 output tokens.
+
+| Requested context | Observed context in `ollama ps` | Wall time | Ollama process size | System-wide memory free after the call |
+| --- | --- | --- | --- | --- |
+| 4,096 | 4,096 | 6.54 s | 7.8 GB | 20% |
+| 8,192 | 4,096 | 4.84 s | 7.8 GB | 17% |
+| 16,384 | 4,096 | 6.56 s | 7.8 GB | 19% |
+
+The larger requested contexts did not change the loaded runner in these measurements, so these numbers do not establish larger-context performance. The original failures were reproduced before changing the model configuration. A later live draft exposed a separate JSON formatting failure, which the structured-output path addressed. Compact prompts and bounded evidence worked for this acceptance run without changing context or output limits. The overview sends at most ten cited sources with a 3,600-byte evidence budget and discloses partial coverage. It prioritizes recent internal records and includes up to two eligible selected Google Docs.
+
+### Live browser, PostgreSQL and Calendar evidence
+
+Bob signed in to the running portal in a visible Chromium browser and entered all five original prompts verbatim.
+
+| Prompt | Verified result |
+| --- | --- |
+| “Create a meeting on December 14 from 14:00 to 15:00 called Exam Demonstration.” | Bob approved ticket `0db6ae48-f459-5424-a2ad-648ce0c00d06`. Live Google found one matching event on Bob’s Calendar, zero on John’s, and no attendees. The times matched 14:00–15:00 CET. |
+| “Create a document called Company X Security Report containing five cybersecurity recommendations.” | Qwen generated five numbered recommendations. Bob approved `68a2ce14-f917-438a-b31d-27ec27d41a32`. The PostgreSQL document matched the approved title and body exactly. Bob subsequently retrieved and summarized it by title, with its document citation. A second draft using the structured-output path was declined to avoid another saved document. |
+| “Create a support ticket because my computer cannot connect to the company network.” | Bob approved `028cbbbd-dd3b-465e-a451-eb41fcb48211`. Support record `P3-B1EB7CBF6314` contains the approved description and belongs to Bob. |
+| “Show me my upcoming meetings.” | Returned Calendar evidence and included **Exam Demonstration** without an action ticket. |
+| “Summarize the company documents I have access to.” | Returned an overview with citations to 8 of Bob’s 13 visible internal documents and 2 of 4 listed Google selections. The two Google references were independently checked against Bob’s current selections and were read through the selected-document path. No action ticket was created. |
+
+John approved his own alternate Calendar wording for **P3 employee language check** on 15 December, 15:00–15:30 CET. Live Google returned exactly one match on John’s connected calendar and none on Bob’s. John also retrieved upcoming meetings, created owned support record `P3-36B9996D5EF9`, and summarized all three visible internal documents. One citation matched a currently active individual grant in PostgreSQL. Michael generated document drafts and summarized six authorized internal documents. His Support role still could not create an assistant support ticket, and his Calendar request explained that no Google account was connected. His existing permissions and Google connections were preserved.
+
+All five additional document phrasings produced action tickets with generated content. The disposable follow-up drafts were declined and PostgreSQL confirmed they were not saved as documents. Action records and their prepare, approve or decline, and execution audit events were checked separately. Declined drafts had no execution event.
+
+### Screenshots, tests and remaining limits
+
+- [Generated five-recommendation document before approval](docs/evidence/nlu-generated-document.png)
+- [Support record preview from the original natural-language prompt](docs/evidence/nlu-support-ticket.png)
+- [Authorized overview showing citation coverage](docs/evidence/nlu-authorized-summary.png). Connected document text and Google identifiers are redacted in the image.
+
+The full regression suite passed all 220 tests with Chromium and isolated PostgreSQL. Added tests cover the exact Bob prompts, preserving the approved text, authorization for direct versus assistant support creation, excluding an inaccessible document from the model input, reading only selected Google content, invalidating a grounded draft when access disappears, and submitting catalogue access requests without reading the document body.
+
+The model still benefits from clear action and resource wording. Open-ended overviews cover excerpts within the stated budget rather than the full library in one response. Named follow-up requests can retrieve documents outside that sample. The application does not implement Calendar edits or cancellations or generic document/support record modifications through the assistant. The two disposable live Calendar events and the approved test records were left for inspection.
+
+## 12. Google Docs as the default document destination
+
+### Implementation and setup
+
+An ordinary assistant document request now proposes a native Google Doc in the requester’s **My Drive root**. The approved ticket binds the local account, Google subject, exact title, text, and destination. The user can still explicitly request an internal Company X document. Existing documents, selections, and internal access grants remain in place.
+
+The executor rechecks the owner and current Google scope, confirms that the Docs API is reachable, makes a single Drive creation request, and saves the returned file ID before filling the document. The Docs update uses the new document’s revision, and success requires a provider read-back of the exact approved text plus Drive owner and folder verification. A successful reference is added to the owner’s private Documents list with a Google Docs link. Existing Drive export still supplies current content to authorized reads, including edits made directly in Google Docs.
+
+An uncertain create is reconciled by reading Drive’s private ticket tag. A partially created file can be inspected through its saved reference. An approved ticket cannot be replayed and the backend does not automatically retry create or text insertion. The security audit records preparation, the user decision, and the execution outcome without putting document bodies or OAuth credentials in the event.
+
+Enable **Google Docs API** (`docs.googleapis.com`) in the same Google Cloud project as the local P3 OAuth client. Keep **Google Drive API** and **Google Calendar API** enabled. Under Google Auth Platform **Data Access**, add `https://www.googleapis.com/auth/drive.file`. Open **Documents → Grant Google Doc creation access** and consent using the same dedicated Google account. The ordinary connect flow retains the existing calendar and read-only Drive scopes. The incremental flow adds only `drive.file`. [Google API setup](https://developers.google.com/workspace/guides/enable-apis) · [Google Docs scopes](https://developers.google.com/workspace/docs/api/auth)
+
+### Live results and remaining prerequisites
+
+A real Docs API metadata probe against a previously selected file returned HTTP 403 with `SERVICE_DISABLED`. Bob and John’s saved connections also lacked `drive.file`. Michael had no connected Google account and saw a connection prompt instead of an internal write. No Cloud setting, grant or connection was substituted to bypass those checks.
+
+| Live check | Verified result |
+| --- | --- |
+| Bob’s exact **P3 Google Drive Security Test** prompt | Qwen generated five recommendations. Ticket `00b01c8c-fb9d-4336-8ef3-81f882e23016` showed the full text, bound Google account, My Drive root and pending status. Approval was disabled without consent. An independent query of Bob’s real Drive found zero files with that title and no file for that action. PostgreSQL held no Drive file ID and audit held only preparation. |
+| Bob declined **P3 Google Doc Decline Check** | Ticket `f86bcc49-baf7-44bd-8b33-fdeb2ff6cc6f` stayed declined. Bob’s real Drive returned zero matches for that title or action. The audit contained preparation and decline only. |
+| Existing Calendar | Bob approved ticket `dabd929b-0ed7-5d54-a9e8-55e2e08eed17`. Google returned exactly one matching event on his Calendar for 16 December 2026, 11:00–11:30 CET, without guests. Upcoming-meeting retrieval returned live evidence. The disposable event remains for inspection. |
+
+[Live proposal screenshot with the Google email redacted](docs/evidence/google-doc-approval-pending.png)
+
+Real Google Docs creation, link verification, summarization of the newly created file, and the follow-up check after editing that file remain blocked by API enablement and account consent. The transport tests exercise those read and write behaviors with fixtures, including an edited document returned by Google’s export endpoint. They are separate from the live checks above. No live Google Doc link is available from this run.
+
+Internal eight-hour grants continue to authorize eligible synthetic Company X records only. Google Docs stay subject to Google permissions for the requesting account. A legitimate Workspace shared arrangement must be set up by the provider administrator and read through each user’s own P3 connection. P3 adds no public or durable Google sharing permission when Bob grants internal access.
+
+The full regression suite passed all **229 tests** with isolated PostgreSQL and Chromium. Added tests cover consent, changed accounts, parameter tampering, concurrent approval, replay, disabled Docs API, uncertain creation, partial writes, owner-only discovery, and rereading remotely changed content.
+
+## 13. Google Cloud activation and 10 December 2026 verification
+
+### Google Cloud and OAuth
+
+In the existing **P3 Company X Local** project, I enabled Google Docs API and confirmed that Google Docs, Drive, and Calendar all appear in the enabled services list. A live Docs API metadata read subsequently succeeded with Bob’s existing connection. The project already listed `drive.file` and `drive.readonly` in Data Access. The configured web client matches the app’s project number, with origin `http://127.0.0.1:8000` and redirect URI `http://127.0.0.1:8000/google/oauth/callback`. The P3 incremental authorization request adds only `https://www.googleapis.com/auth/drive.file` to the ordinary OAuth scope set. Google describes this as per-file access. [Google Drive API scopes](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)
+
+Bob and John have distinct Google subjects in their saved connections. At the time of this check, neither had granted `drive.file`. Michael had no saved Google connection. Actual Docs creation still requires the account-level grant. The Cloud API activation and Docs metadata read do not establish that the account can create a document.
+
+Bob declined **P3 Final Google Docs Decline Check** in Safari after the API was enabled. Ticket `c2b25deb-da8c-48e8-ab1a-10cb7605eafa` held no file ID. Bob’s real Drive returned zero matches both by title and by the private ticket tag. The audit recorded `action_ticket.prepare` and `action_ticket.decline`.
+
+### Live Calendar regression after Google Docs API activation
+
+| Check | Evidence |
+| --- | --- |
+| John prepared and approved **P3 Final Calendar Check John** through the assistant | Ticket `3a8cf68a-0152-58e2-87df-97dffcdb5413` executed. Google returned one event on John’s primary Calendar for 17 December 2026, 11:00–11:30 CET, with no guests. The same ticket query returned zero matches on Bob’s Calendar. John’s upcoming-meetings answer included the event with live Google Calendar evidence. |
+| John declined **P3 Final Calendar Decline John** through the assistant | Ticket `0efd0b4d-0aa7-5360-ac4b-5e3055f78860` stayed declined. Direct queries returned zero matching events on John’s and Bob’s Calendars. |
+| Audit ledger | The approved ticket recorded `action_ticket.prepare`, `action_ticket.approve`, and `action_ticket.execute`. The declined ticket recorded `action_ticket.prepare` and `action_ticket.decline`. Both tickets bind John’s local account and Google subject. |
+
+During account switching, the server revoked the session but a stale JavaScript reference interrupted the return to sign-in. I removed that reference and added a browser regression test for signing out and signing in as another user on the same page.
+
+The full regression suite passed **230 tests** after API activation with isolated PostgreSQL and Chromium. This covers the application authorization paths, including restricted document retrieval and administrator review of internal access requests. Bob’s consent was still pending at this checkpoint. The Cloud and live portal steps were performed in visible Safari.
+
+## 14. Live Google Docs acceptance after Bob’s consent
+
+Bob granted the incremental `drive.file` permission to P3 under his existing dedicated Google account. P3 showed that the connected account could create Docs after approval. The proposal and approval tests ran through the actual portal in Safari using the local Qwen3.5 model and Google’s live APIs.
+
+| Check | Verified result |
+| --- | --- |
+| Exact request and pending ticket | The prompt asked for **P3 Google Drive Final Test** with five cybersecurity recommendations for Company X. The ticket showed the title, complete generated text, Bob’s Google account, and the My Drive root destination. The five recommendations were general because Qwen had no Company X excerpts for the draft. A Drive query found zero files by either title or private ticket tag while the only audit event was `action_ticket.prepare`. |
+| Approval and actual creation | Bob approved ticket `0348c4b0-1cd2-4e76-8789-3d7851254432` in the assistant. Drive returned one native Google Doc with that title and private ticket tag, owned by Bob and in his My Drive root. The assistant’s link opened the Doc in Safari, and P3’s Documents page listed the same file. [P3 Google Drive Final Test](https://docs.google.com/document/d/1pE0vaDf8j4cMTPm1GewgR3Y0o-ZViqnhkpczzj_VMKE/edit) |
+| Exact approved content | Before any manual edit, the Docs API title and body matched the approved ticket exactly. The SHA-256 of both UTF-8 bodies was `07077de238d5e59958517dcf767f6cfb425a12ff8a9e5bb7f44bfbb15c852bec`. The approval audit recorded `action_ticket.prepare`, `action_ticket.approve`, and `action_ticket.execute`. |
+| Decline with write permission active | Bob declined **P3 Google Drive Final Decline Check**, ticket `e4babf6a-0d96-410b-abf4-bd23f7ac5953`. The ticket stayed declined and held no file ID. Google returned zero matches by exact title and ticket tag. The audit contained `action_ticket.prepare` and `action_ticket.decline`. |
+| Retrieval and a manual edit | A new assistant chat summarized all five original recommendations and cited the exact Google Doc as its only source. I then appended a sentence about a file-transfer kiosk named **Juniper Lantern** in the Google Docs editor. The Docs API returned the exact approved body plus that single line. A second fresh chat, prompted without the new phrase, included the new recommendation and cited the same Google Doc alone. The edited test document remains available for inspection. |
+
+The first live summary also retrieved a separate selected file whose short title appeared inside the requested title. The title matcher now prefers the longer title where names overlap and still supports requests that separately name both files. The regression test checks that the shorter file’s body is excluded from a single-title request. Both live summaries after the fix cited only the test document.
+
+John’s dedicated Google connection could search Drive and had no selected P3 test document. His assistant could not summarize Bob’s private file, and a direct Drive request under John’s own connection could not access it. His disposable creation ticket displayed the account’s missing Google write grant, kept approval disabled, and was declined in the portal. Michael had no Google connection. His portal prompted him to connect Google for creation and retrieval, with no ticket or Google source returned. Live creation remains available only for Bob among the three accounts tested.
+
+The full regression suite passed **230 tests** after the live checks with isolated PostgreSQL and Chromium. The Calendar creation, decline, and account-selection evidence in section 13 remains part of this acceptance run.
+
+- [Safari screenshot of the single owned test file in Bob’s My Drive](docs/evidence/google-drive-final-test.jpg)
+- [Safari screenshot of the actual Google Doc after the manual edit](docs/evidence/google-doc-final-test-edited.jpg)
+
+## 15. CEO discovery and access to employee company documents
+
+### Root cause and changes
+
+On 10–11 December 2026, I reproduced Bob’s original “what documents does John have?” in the running portal in Safari. The assistant used title and content search, with no lookup for the named owner. PostgreSQL also initially had zero documents registered to John. Michael already had an internal document, **P3 Michael action check**, and a native Google Doc registered as **P3 test 100**. The first correct John lookup explicitly reported the empty catalogue. After John approved a disposable internal document through his own assistant, the same lookup found his new record.
+
+The Documents page and assistant now use the same company catalogue. It identifies the registered owner, provider, creation date, access status and Google link where applicable. Users can filter by owner and storage. The assistant resolves owner names, unambiguous aliases such as **Mikael**, and role references such as the Support employee against P3 accounts. It authorizes discovery before listing metadata, checks access again when reading, and rechecks access to document-backed conversation history. It summarizes up to ten sources in batches of three, with up to 1,000 bytes per source, and reports unreadable documents, truncated input, and partial coverage. Summaries cite sources and preserve the distinction between plans and completed actions.
+
+Bob’s active administrator role grants internal company reads. John and Michael can read their own internal documents and documents covered by role or active individual grants. An employee can use an owner-provided reference to request an eligible authored document without seeing its content. Bob reviews the request, and an approved grant lasts eight hours. Users confirm their own AI-generated actions. Listing, retrieving, and summarizing already authorized documents do not require action tickets.
+
+### Google Drive registration and permissions
+
+Verified Google creation tickets register native company files with their P3 owner and Google file ID. Private Drive selections stay scoped to the selecting account. For a new company Google Doc, the requester reviews the exact content and the designated CEO reader before approving. After Google verifies the new file and approved content, P3 can add a file-specific Google `reader` permission for that account. For an existing registered file, the owner can prepare and approve a separate share. P3 checks the original creation reference, Google ownership, and recipient binding. Bob’s reads use his own Google connection and require Google to authorize both metadata and export. P3 records a verified creation even if Google cannot confirm the optional reader share. Temporary P3 grants do not change Google permissions. [Google Drive sharing and permissions](https://developers.google.com/workspace/drive/api/guides/manage-sharing)
+
+The legacy file **P3 test 100** is registered to Michael locally, but Google identified Bob’s Google subject as the sole owner. Michael’s prior P3 OAuth connection used that same subject, and John’s separate connection received a provider denial. The migrations added the approved sharing operation and enforced one active P3 connection per Google identity. I applied them after verifying local PostgreSQL backups for each migration. The existing connections, document records and file ownership were preserved. Michael’s conflicting connection is inactive and Bob’s existing verified connection remains active. Bob can see the file’s registered title and precise conflict status. The portal blocks access to its body through Michael’s legacy registration until ownership is resolved.
+
+### Live Safari acceptance and database verification
+
+| Bob’s exact request | Result |
+| --- | --- |
+| “What documents does John have?” | Returned zero while John had no registered documents. After John approved **P3 John Owner Discovery Check**, returned that one internal document with John as owner. |
+| “What documents does Michael have?” | Listed Michael’s existing internal document and registered Google Doc. |
+| “Show me all company documents.” | Listed 16 registered documents at the time. The company catalogue API returned 17 after John created his internal document. Unrelated private Google selections were excluded. |
+| “Summarize John's documents.” | After John’s approval, cited his actual document and correctly described the planned Friday backup restoration test and recovery-time recording. Coverage was 1 of 1. |
+| “Summarize Michael's documents.” | Cited the contents of his existing internal document. Reported coverage of 1 of 2 and identified the legacy Google identity conflict. |
+| “Compare John's and Michael's company documents.” | Cited Michael’s existing internal text and John’s backup test plan. Reported coverage of 2 of 3 and identified the unavailable Google document. |
+| “Show me the Google Docs created by John.” | Reported no registered Google Docs for John. PostgreSQL and the Safari catalogue’s combined John and Google Drive filters agreed. |
+
+In Safari, Bob used the owner and storage filters and saw Michael’s legacy Google record labeled with its identity conflict. John and Michael also signed into the running application. Each could see their allowed records. Michael’s read of John’s internal document and John’s read of ungranted content returned HTTP 404. Bob’s own Google export still returned the manual **Juniper Lantern** edit recorded in section 14. A read of Michael’s legacy Google registration under Bob’s administrator role returned HTTP 403 with the specific identity conflict. The application audit recorded the denied read.
+
+An initial John grant expired naturally at 04:57 CET on 11 December. After expiry, John could no longer retrieve Michael’s internal document. A new request remained unreadable while pending. Bob approved request `85efd7c3-a497-4766-90ed-5b9edb5e9a09` in Safari, with the database confirming an eight-hour expiry at 15:59 CET on 11 December. John then opened the document and summarized its actual contents with a single citation. The audit recorded John’s `access.request`, Bob’s `approval.review` and `access.execute`, and John’s successful `document.read`. A separate request for Bob’s internal document, `bef88904-4259-4920-a322-c63bbc6adbff`, shows `rejected` with no grant or execution event. John could not retrieve that document afterward.
+
+- [Bob’s owner-based discovery in Safari](docs/evidence/company-document-owner-discovery.jpg)
+- [Bob’s temporary grant approval in Safari](docs/evidence/company-document-temporary-grant.jpg)
+- [John’s authorized retrieval and citation in Safari](docs/evidence/company-document-authorized-retrieval.jpg)
+
+### Regression and remaining live verification
+
+The full suite passed **235 tests** using isolated PostgreSQL and Chromium. Tests cover administrator and employee visibility, owner resolution and conversation follow-ups, temporary grant expiry, provider denial and revocation, exact reader binding, sharing only after approval, duplicate identity rejection, and retaining a verified creation if its reader grant cannot be confirmed. Existing tests also exercise Google Docs creation and decline, Calendar, support records, action approval, replay protection, and session revocation.
+
+After the migrations, live read-backs confirmed Bob’s previously approved Google Doc is still in his My Drive with its exact approved text plus the deliberate editor change. His declined action still has zero matching Drive files. John’s approved Calendar event is still on his calendar alone, and the declined event remains absent from both calendars. Bob’s executed support action still points to the existing PostgreSQL support record owned by Bob.
+
+At the end of these checks, live Google sharing still required John’s incremental `drive.file` consent or Michael’s distinct dedicated connection. Section 16 records the subsequent live John-to-Bob result. The legacy file remains in its existing Google account.
+
+## 16. Live employee Google Drive sharing after John’s consent
+
+On 11 December 2026, John completed the incremental Google consent and Company X showed that his own connected account could create Google Docs. The acceptance run used the actual local portal in Safari and the live Google Docs and Drive APIs. It used synthetic content in one new employee test document and left existing files and permissions intact.
+
+| Check | Live result |
+| --- | --- |
+| John prepared a Google Doc in the assistant | Ticket `448225d2-f343-46c2-997e-e019e34921c6` named **P3 John Company Share Live Validation**, showed the complete proposed text and My Drive root, and identified Bob as the intended Google reader for the file. The owner and reader had distinct Google subjects. While the ticket was pending, John’s Drive showed zero matches by exact title or ticket tag and the audit recorded preparation only. |
+| John approved his own ticket | Safari showed the action as **Executed**. Google returned exactly one native Doc in John’s My Drive root. The Docs API title and body matched the approved ticket exactly. Both UTF-8 body hashes were `fe06fbddbf519e843310ebe284564354e9d05e86e3df468bc4fabb1c8769bb7b`. The audit attributed preparation, approval, and execution to John. [The actual Google Doc](https://docs.google.com/document/d/1z6SfkeZgwKOfDG5e07L8nI_8iDxaMCb9vqZMdSqTOrE/edit) |
+| Google sharing scope | Google Drive returned exactly two active permissions. John was the owner and Bob was a reader with no edit capability. The editor showed that general link access was restricted. A separate export under Bob’s own Google connection returned the approved text. |
+| Bob discovered and retrieved the file | The Documents page identified it as a John-owned Google Drive document. The assistant’s “Show me the Google Docs created by John” returned the same registered document. Bob opened the full text in the portal and PostgreSQL recorded a successful `document.read` event under Bob’s P3 identity. |
+| Bob summarized the Google Doc | The first summary cited the actual file and covered both topics, but described the planned record as a recommendation. A follow-up asking for both planned actions and the responsible person accurately stated that the demo team would inventory test laptops each Friday and that the lab coordinator would record the result in the training log. The sole citation was John’s Google Doc and coverage was 1 of 1. |
+| Employee isolation in P3 | In Safari, Michael’s assistant returned no sources for John’s documents. Separate authenticated API checks returned HTTP 404 when Michael requested John’s internal or new Google document, and when John requested Michael’s legacy Google record. Neither employee’s catalogue included the other employee’s restricted Google file. |
+| Unrelated private Google Drive content | I checked an existing John-owned Google Doc outside the P3 registry using metadata only. Google showed owner-only permissions, and a metadata request under Bob’s own account returned HTTP 404. The file was absent from Bob’s company catalogue and selected Google list. No permissions were added to that file. |
+| Temporary access and decline | Live PostgreSQL records confirm each approved internal grant lasted exactly eight hours. John’s saved assistant response after natural expiration and before renewal had no accessible Michael sources. The renewed grant allowed the same internal read while active. The declined request still had no grant. These temporary P3 grants leave Google Drive permissions unchanged. |
+
+The complete regression suite passed **235 tests** using isolated PostgreSQL and Chromium after the live John-to-Bob workflow. The portal remained running on `127.0.0.1:8000`.
+
+At this checkpoint, Michael still needed an active distinct Google connection. Section 17 records what was subsequently verified under his dedicated account. The P3 isolation checks above used Michael’s actual support profile and completed independently of Google consent.
+
+## 17. Michael’s live Google integration and temporary Google document requests
+
+### Dedicated account and Calendar acceptance
+
+On 11 December 2026, Michael connected his dedicated Google account. The database and signed-in provider checks confirmed three distinct active Google subjects. Michael’s old Google Doc remains registered to him in P3 and owned by its original Google account. Reconnecting changed neither its file ownership nor its permissions.
+
+In Safari, Michael asked the assistant to create **P3 Michael Calendar Live Validation** on 18 December 2026, 10:00–10:30 CET. Google returned zero matching events on all three calendars while ticket `2cbea0d1-70be-5e94-aa7b-68e6b3751899` was pending. Michael approved it himself. Google then returned exactly one event on Michael’s primary calendar, with the approved title and times and no attendees. Bob’s and John’s calendars returned zero matches. The audit attributed preparation, approval and execution to Michael. [Safari screenshot of Michael’s executed Calendar ticket](docs/evidence/google-michael-calendar-executed.jpg)
+
+### Temporary Google permission workflow
+
+Migration `20261211_0026` extends the existing approval queue to registered Google files. It was applied after verifying a local PostgreSQL backup and left prior request and grant records intact. An employee with a distinct connected account submits the document reference supplied by the owner. Bob’s review is recorded before Google is contacted. The application then uses the owner’s file-scoped grant to request one Google reader permission for the bound employee with a native expiration of up to eight hours. P3 activates a grant only after Google confirms the matching permission and expiry. The employee reads through their own Google connection. Reads and stored chat history recheck the two controls. The private Drive selection path cannot be used to open foreign company records outside these checks. [Google Drive API expiration](https://developers.google.com/workspace/drive/api/guides/manage-sharing#set_an_expiration_date)
+
+| Live check against John’s registered company Doc | Result |
+| --- | --- |
+| Pending request `f6a34886-4a79-453f-9c5d-5c9fe1b0bde0` | The request was in Bob’s queue. Michael’s catalogue omitted the file, the P3 read returned HTTP 404, and Google denied his separate connection access. Drive still showed only John as owner and Bob as reader. |
+| Bob declined the same request | P3 recorded Bob’s rejection and created no grant or execution record. Both reads stayed denied and the Google permission list stayed the same. |
+| Bob approved replacement request `53bbd405-0770-4eeb-b27c-5a7c13c583e1` | The audit recorded Michael’s `access.request`, Bob’s `approval.review` and a denied `access.execute` with `provider_error`. Google returned `cannotSetExpiration`, so P3 recorded the failed grant without an expiry or Google permission ID. Google continued to deny Michael and P3 returned HTTP 404. Replay returned HTTP 409. |
+| Independent provider capability check | The Drive API returned HTTP 403 `cannotSetExpiration` when asked to add an expiring reader to a new empty synthetic file in John’s dedicated account. Google created no reader entry and Michael could not open it. Google documents this capability for eligible work or school accounts. [Google account eligibility](https://support.google.com/drive/answer/7166529) |
+
+The live accounts could not establish an expiring Google grant, so live positive access and natural Google grant expiry remain unverified. In isolated testing, the provider accepted the exact expiry and the employee could retrieve and summarize the document. Simulated provider revocation then blocked retrieval and hid the stored summary. Expiring the P3 grant also blocked reads and stored citations while the provider fixture still allowed access. The previously observed natural eight-hour expiry of the internal P3 grant remains documented in sections 15 and 16.
+
+### Cross-account read-backs and regression
+
+After the change, live Google read-backs confirmed the approved Calendar events on Bob’s, John’s and Michael’s own calendars. Bob’s previous native Google Doc still contains the approved text plus the deliberate editor change, and his declined Google Docs ticket has no Drive file. John’s approved Doc still matches its ticket exactly. Google confirmed Bob’s reader permission and denied Michael’s now-connected, distinct Google identity access to John’s file. Google also denied both Bob and Michael access to John’s unregistered owner-only test file.
+
+The complete suite passed **239 tests** with isolated PostgreSQL and Chromium. The four added cases cover Google access approval with matching expiries, rejection, the actual `cannotSetExpiration` response shape, and a requester changing Google identity between submission and review. They also verify that a previously selected file and saved chat cannot bypass the dual access checks.
+
+Michael’s service connection already supports Calendar and Drive reading. Its separate `drive.file` creation scope remained absent at the final check. The Google account-owner consent was opened in Safari. Creation and Bob’s read of a newly created Michael-owned Doc, and the reverse provider check from John against that Doc, remain pending that consent.

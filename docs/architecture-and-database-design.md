@@ -25,6 +25,21 @@ The local checkout does not contain a `sources/` directory or the `The system
 uses the available project specification and requirements as its baseline; no
 source material was available to modify.
 
+## Current approval architecture — 9 December 2026
+
+**Tickets** shows assistant proposals owned by the signed-in user. The user can approve and execute the exact saved operation or decline it. Supported writes are creating an event on the requester’s primary Google Calendar, creating a Google Doc in the requester’s My Drive, explicitly authoring an internal document, and opening an ordinary support ticket. Unsupported edits and deletions produce guidance without an executable proposal. Authorized reads continue through retrieval. **Support tickets** preserves the original workspace and its records.
+
+**Access requests** shows catalogue-based document requests to employees and Support, and the review queue to authorized reviewers. Bob’s grant action records a decision and activates eight hours of read access to that specific synthetic document in the same transaction. Bob’s decline records a decision and leaves the requester’s access unchanged. Document bodies remain behind the existing retrieval policy. Catalogue titles and IDs are deliberately public to signed-in requesters. Authored documents and external or published Drive copies are excluded.
+
+The backend treats the model’s output as proposed data. It validates the operation and stores its canonical parameters in `assistant_action_tickets` with the owner, original request, current role labels, expiry, decision and outcome. `assistant_messages.action_ticket_ids` links the proposal to chat. The existing `access_requests`, `action_approvals`, `action_executions`, and `document_user_grants` tables continue to handle access decisions. Legacy Calendar records remain in their original table. Old pending administrator Calendar proposals cannot execute under the new flow.
+
+### Google Docs execution
+
+The approval binds the requesting account, Google subject, My Drive root destination, title and full body. After approval, the backend rechecks the owner’s P3 permissions, Google subject and explicitly granted `drive.file` scope. Drive creates a native document tagged with the action ID. The backend checkpoints the Google file ID in PostgreSQL, inserts the text with a Docs revision guard, and verifies the Drive owner, folder and exact content. Only verified references enter `google_drive_selections`. Live reads still require the current binding and provider access.
+
+A stopped or partial execution does not authorize another write. The original ticket, any known external ID and the audit event support reconciliation. The Google token never goes to the model. Internal eight-hour document grants stay separate from Google access. The assistant does not grant, change or publish Google sharing permissions.
+
+
 ## 1. Architecture overview
 
 Use a small, modular application with explicit server-side boundaries. The MVP
@@ -42,7 +57,7 @@ and data access as separately reviewable responsibilities.
 | Document and RAG service | Manage synthetic document versions and chunks; search with the current user’s authorization predicate; return only permitted excerpts and citations. | ACL filtering happens before chunk content or sensitive metadata leaves the retrieval boundary. |
 | Agent orchestrator and LLM adapter | In a later implementation phase, assemble only minimum authorized context, call one selected LLM provider, and return a response or a proposed typed tool request. | Model output is untrusted. The model has no database connection, secrets, or direct tool execution path. Persistent memory and multiple agents are excluded. |
 | Tool gateway | Allow-list tool names and schemas, validate arguments, attach the authenticated user context from the server, and send each action through policy and approval checks. | A model tool call is only a proposal. No tool executes directly from model output. |
-| Approval workflow | Present the canonical action, target, parameters, requester, and expiry to an authorized human approver; bind a decision to the exact request. | Requesters cannot approve their own high-impact actions. Approval is single-use and revalidated before execution. Approval thresholds and expiry values remain open. |
+| Human oversight | Store the exact action or document request and show it to the person authorized to decide. | Ordinary actions need confirmation from their owner. Document access needs an independent reviewer. Decisions expire, cannot be reused, and are checked by the backend. |
 | Audit writer and reviewer access | Record security-relevant authentication, retrieval, policy, approval, tool, administrative, and outcome events with correlation IDs. Provide access only to authorized reviewers. | Structured, minimized events; never log secrets, full prompts, or unauthorized document text. Retention and tamper-evidence choices remain open. |
 | PostgreSQL and `pgvector` | Persist users, roles, tickets, access and approval records, document ACLs, versions, chunks, embeddings, and audit events. | Backend-only access through reviewed service credentials. Database roles, row-level controls, and exact schema are not finalized here. |
 | Server-side secret provider | Supply database and LLM credentials to backend components at runtime. | Secrets never enter the client bundle, prompts, tool results, synthetic records, or logs. The secret store choice is open. |
@@ -69,7 +84,7 @@ flowchart LR
         RAG[Document and RAG service]
         AGENT[Agent orchestrator]
         GATE[Tool gateway and validation]
-        APPROVAL[Approval workflow]
+        APPROVAL[Owner confirmation and document review]
         EXEC[Scoped tool executor]
         AUDIT[Audit writer]
         REPO[Data repositories]
@@ -163,21 +178,32 @@ sequenceDiagram
         Agent-->>App: Answer or proposed tool request
     end
 
-    opt Model proposes a protected action
-        App->>Gateway: Proposed tool name and arguments
-        Gateway->>Policy: Validate and authorize with server user context
-        alt Human approval required
-            Policy-->>Gateway: Require approval; do not execute
-            Gateway->>Approval: Create canonical action request
-            Approval->>Approver: Show exact action, target, and parameters
-            Approver-->>Approval: Approve or reject
-            Approval-->>Gateway: Bound human decision
-            Gateway->>Policy: Revalidate permission and approval
+    alt Authorized read
+        App->>Policy: Check live resource visibility
+        App->>DB: Read only authorized records
+    else User requests a supported write
+        App->>Policy: Validate operation, parameters, and owner permission
+        App->>DB: Save pending action ticket
+        App-->>UI: Show exact plan and decision controls
+        alt Owner declines
+            UI->>API: Send decline with current session and CSRF token
+            API->>DB: Record decision
+            API->>Audit: Log decline without execution
+        else Owner approves
+            UI->>API: Send approval with current session and CSRF token
+            API->>DB: Claim the unexpired, owner-bound ticket once
+            API->>Policy: Check current permissions and target binding
+            API->>Exec: Run the saved operation
+            Exec->>DB: Record confirmed result or failure
+            Exec->>Audit: Log execution outcome
         end
-        Policy-->>Gateway: Allow or deny
-        Gateway->>Exec: Execute only an allow-listed operation
-        Exec->>DB: Apply permitted side effect
-        Exec->>Audit: Record execution and outcome
+    else User requests document access
+        App->>DB: Save catalogue ID and justification
+        Approval-->>Approver: Show document permission request
+        Approver->>API: Grant or decline
+        API->>Policy: Verify independent review authority
+        API->>DB: Record decision and grant if approved
+        API->>Audit: Log review and any grant
     end
 
     App-->>API: Minimized result
@@ -233,7 +259,24 @@ entity map, not a final schema. Primary and foreign keys, uniqueness rules,
 and checks are proposed invariants; exact data types, indexes, delete behavior,
 database roles, and PostgreSQL row-level security are not finalized.
 
-### 4.1 Entity relationship overview
+### 4.1 Implemented approval entities
+
+```mermaid
+erDiagram
+    USERS ||--o{ ASSISTANT_ACTION_TICKETS : owns_and_decides
+    ASSISTANT_MESSAGES }o..o{ ASSISTANT_ACTION_TICKETS : references
+    USERS ||--o{ TICKETS : owns_support_records
+    USERS ||--o{ ACCESS_REQUESTS : requests
+    ACCESS_REQUESTS ||--o| ACTION_APPROVALS : independently_reviewed
+    ACCESS_REQUESTS ||--o| ACTION_EXECUTIONS : activates_once
+    ACCESS_REQUESTS ||--o| DOCUMENT_USER_GRANTS : grants_specific_read
+    USERS ||--o{ ACTION_APPROVALS : reviews
+    USERS ||--o{ SECURITY_AUDIT_EVENTS : attributed_actor
+```
+
+The audit log links an event to a ticket or access request through its resource type and ID. This is a logical reference so that deleting a chat does not erase the decision history.
+
+### 4.1a Earlier design model
 
 ```mermaid
 erDiagram
@@ -460,7 +503,7 @@ retrieval needs; its concrete implementation is deferred to schema review.
 | FR-05, SR-05, SR-06; T-02, T-03, T-05 | RAG service, policy module, `documents`, ACLs, versions, chunks | Apply document ACLs before chunk content/metadata leaves retrieval; treat retrieved text as untrusted. |
 | FR-06, SR-01, SR-04, SR-13; T-01, T-06 | Agent adapter, tool gateway, policy module | Explicit typed tool allow-list; server-side user/action/resource validation; no direct SQL, shell, filesystem, or unrestricted network capability. |
 | FR-07, FR-11, SR-03; T-05, T-12 | Admin/access services, `access_requests`, reviews, grants, roles | Restrict management operations; an access request is not itself a grant; audit permission changes. |
-| FR-08, SR-08, SR-09; T-07 | Approval workflow, `action_requests`, `action_approvals`, `action_executions` | Human approval bound to exact canonical action and parameters; no self-approval; expiry, replay protection, and pre-execution recheck. |
+| FR-08, SR-08, SR-09; T-07 | `assistant_action_tickets` for owner decisions and `action_approvals` for access review | Bind exact parameters and target, require distinct roles for access review, reject replays and recheck permissions before execution. |
 | FR-09, SR-10; T-08, T-11, T-12 | Audit writer/reviewer, `audit_events` | Correlated structured events, canonical actors and outcomes, minimized data, restricted read access, append-only application behavior. |
 | SR-11; T-08, T-13 | Secret provider, backend configuration, audit writer | Keep secrets server-side; redact outputs; synthetic canaries; no secrets in source, frontend, prompts, documents, or logs. |
 | FR-10, SR-12; T-09 | Backend API, authentication, policy, RAG, approval, database boundaries | Return distinct safe outcomes and fail closed on timeout, malformed identity, missing ACL, ambiguous target, or failed approval. |

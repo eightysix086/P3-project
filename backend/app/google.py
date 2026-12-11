@@ -47,6 +47,7 @@ from fastapi import APIRouter, Header, HTTPException, Query, Request, status
 # Bring in redirect response, response for receiving web requests and sending responses.
 from fastapi.responses import RedirectResponse, Response
 # Bring in jsonb for communicating with PostgreSQL.
+from psycopg.errors import UniqueViolation
 from psycopg.types.json import Jsonb
 # Bring in base model, config dict, field, string constraints for checking the shape of incoming data.
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
@@ -58,7 +59,7 @@ from app.auth import CurrentUser, require_csrf
 # Use database session from the project’s database file.
 from app.database import database_session
 # Use document read role, Google calendar create, require permission from the project’s policy file.
-from app.policy import DOCUMENT_READ_ROLE, GOOGLE_CALENDAR_CREATE, require_permission
+from app.policy import DOCUMENT_CREATE, DOCUMENT_READ_ROLE, GOOGLE_CALENDAR_CREATE, require_permission
 
 
 # Save a group of web endpoints using prefix set to “/google”, tags set to “Google connections” as router.
@@ -72,6 +73,7 @@ REDIRECT_URI = "http://127.0.0.1:8000/google/oauth/callback"
 CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events.owned"
 # Save “https://www.googleapis.com/auth/drive.readonly” as drive scope.
 DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
+DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file"
 # Save “https://www.googleapis.com/auth/userinfo.email” as userinfo email scope.
 USERINFO_EMAIL_SCOPE = "https://www.googleapis.com/auth/userinfo.email"
 # Save a group of 4 items as OAuth scopes.
@@ -442,11 +444,11 @@ def _oauth_failure_redirect(stage: str, reason: str) -> RedirectResponse:
         # Use “missing_refresh_token” in the operation started above.
         "missing_refresh_token", "token_persistence_failed", "callback_failed",
         # Use “identity_mismatch” in the operation started above.
-        "identity_mismatch", "connection_changed",
+        "identity_mismatch", "connection_changed", "identity_in_use",
         # Use “tls_certificate_verification_failed” in the operation started above.
         "tls_certificate_verification_failed", "google_network_error",
         # Use “provider_response_invalid” in the operation started above.
-        "provider_response_invalid", "calendar_scope_missing", "drive_scope_missing",
+        "provider_response_invalid", "calendar_scope_missing", "drive_scope_missing", "drive_write_scope_missing",
         # Use “calendar_and_drive_scopes_missing” in the operation started above.
         "calendar_and_drive_scopes_missing", "identity_scope_missing",
     }
@@ -482,10 +484,18 @@ def _connection(user_id: UUID) -> dict[str, Any] | None:
             # Read matching data from the google_connections table. The WHERE conditions decide which rows
             # qualify. The driver receives the values for the placeholders separately from the query text.
             """SELECT user_id, google_subject, google_email, token_ciphertext
-               FROM google_connections WHERE user_id = %s""",
+               FROM google_connections WHERE user_id = %s AND NOT identity_conflict""",
             # Use user ID in the operation started above.
             (user_id,),
         ).fetchone()
+
+
+def google_identity_conflict(user_id: UUID) -> bool:
+    # Keep conflicting records encrypted and unavailable. Reconnection must use a distinct Google identity.
+    with database_session() as connection:
+        return connection.execute(
+            "SELECT 1 FROM google_connections WHERE user_id = %s AND identity_conflict", (user_id,),
+        ).fetchone() is not None
 
 
 # Identify the connected Google subject without storing it in chat history.
@@ -498,7 +508,11 @@ def google_connection_binding(user_id: UUID) -> str | None:
         # Return no value to the caller.
         return None
     # Save encode on text combining “P3 Google chat binding v1\x00” with user ID, “google_subject” in row as data.
-    data = f"P3 Google chat binding v1\x00{user_id}\x00{row['google_subject']}".encode()
+    return _subject_binding(user_id, row["google_subject"])
+
+
+def _subject_binding(user_id: UUID, subject: str) -> str:
+    data = f"P3 Google chat binding v1\x00{user_id}\x00{subject}".encode()
     # Return hex on digest using encode on “SESSION_SECRET” in environ from os, data, “sha256” on hmac to the caller.
     return hmac.digest(os.environ["SESSION_SECRET"].encode(), data, "sha256").hex()
 
@@ -511,6 +525,12 @@ def google_connection_available(user_id: UUID) -> bool:
 
 
 # List only files selected by this P3 user under their current Google identity.
+def _foreign_company_file_ids(connection, user_id: UUID, file_ids: list[str]) -> set[str]:
+    from app.company_documents import foreign_registered_file_ids
+
+    return foreign_registered_file_ids(connection, user_id, file_ids)
+
+
 def list_selected_google_docs_for_user(user: dict[str, Any]) -> dict[str, Any]:
     """List only files selected by this P3 user under their current Google identity."""
     # Require the grant to open internal documents under a permitted role. The shared permission helper
@@ -544,6 +564,7 @@ def list_selected_google_docs_for_user(user: dict[str, Any]) -> dict[str, Any]:
             # Use user ID and “google_subject” in current and max assistant selected docs in the operation started above.
             (user_id, current["google_subject"], MAX_ASSISTANT_SELECTED_DOCS),
         ).fetchall()
+        company_files = _foreign_company_file_ids(connection, user_id, [row["file_id"] for row in rows])
     # Save a record with “file_id”, “title”, “source_url” for each row in rows as items.
     items = [
         # Use a record with “file_id”, “title”, “source_url” in the operation started above.
@@ -557,6 +578,7 @@ def list_selected_google_docs_for_user(user: dict[str, Any]) -> dict[str, Any]:
         }
         # Use row in the operation started above.
         for row in rows
+        if row["file_id"] not in company_files
     ]
     # Return a record with “items”, “result_count” to the caller.
     return {"items": items, "result_count": len(items)}
@@ -576,8 +598,20 @@ def matching_selected_drive_titles(message: str, selected_docs: list[dict[str, A
     titles = [(item["file_id"], normalize(item["title"])) for item in selected_docs
               # Include this condition in the check above.
               if isinstance(item.get("title"), str)]
-    # Save file ID for each file ID and title in titles where the length of title is at least 4 and text combining title appears in normalized as exact.
-    exact = {file_id for file_id, title in titles if len(title) >= 4 and f" {title} " in normalized}
+    # Record where each title is named. A short title inside a longer title at the same
+    # place is part of that longer name. A separate mention can still select the short title.
+    title_occurrences = sorted(
+        (match.start(), -match.end(), file_id)
+        for file_id, title in titles if len(title) >= 4
+        for match in re.finditer(rf"(?<!\S){re.escape(title)}(?!\S)", normalized)
+    )
+    exact: set[str] = set()
+    furthest_span = (-1, 0)
+    for start, negative_end, file_id in title_occurrences:
+        end = -negative_end
+        if (start, end) == furthest_span or end > furthest_span[1]:
+            exact.add(file_id)
+            furthest_span = (start, end)
     # Continue here if exact.
     if exact:
         # Return exact to the caller.
@@ -937,7 +971,7 @@ def _replace_verified_tokens(
             """UPDATE google_connections
                SET token_ciphertext = %s, updated_at = now(),
                    google_email = CASE WHEN %s THEN %s ELSE google_email END
-               WHERE user_id = %s AND google_subject = %s AND token_ciphertext = %s
+               WHERE user_id = %s AND google_subject = %s AND token_ciphertext = %s AND NOT identity_conflict
                RETURNING user_id""",
             # Use a group of 6 items in the operation started above.
             (_encrypt_tokens(user_id, tokens), update_email, verified_email,
@@ -952,30 +986,44 @@ def _replace_verified_tokens(
 
 # Internal helper for the save tokens step.
 def _save_tokens(user_id: UUID, subject: str, email: str | None, tokens: dict[str, Any]) -> None:
-    """Internal helper for the save tokens step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
-    # Open a transaction for the database steps indented below. Related changes are committed together when
-    # the block finishes successfully, and an exception leaving the block rolls those changes back.
+    # Let the unique database index arbitrate simultaneous OAuth callbacks for the same Google account.
     with database_session() as connection:
-        # Run a database insert involving Google connections.
-        connection.execute(
-            # Add a row to the google_connections table. Apply the stated update if the insert hits an
-            # existing key. The driver receives the values for the placeholders separately from the query
-            # text.
-            """INSERT INTO google_connections (
-                   user_id, google_subject, google_email, token_ciphertext, updated_at)
+        _persist_google_connection(
+            connection,
+            """INSERT INTO google_connections (user_id, google_subject, google_email, token_ciphertext, updated_at)
                VALUES (%s, %s, %s, %s, now())
-               ON CONFLICT (user_id) DO UPDATE SET
-                   google_subject = EXCLUDED.google_subject,
-                   google_email = EXCLUDED.google_email,
-                   token_ciphertext = EXCLUDED.token_ciphertext,
-                   updated_at = now()""",
-            # Use a group of 4 items in the operation started above.
+               ON CONFLICT (user_id) DO UPDATE SET google_subject = EXCLUDED.google_subject,
+                   google_email = EXCLUDED.google_email, token_ciphertext = EXCLUDED.token_ciphertext,
+                   identity_conflict = false, updated_at = now()""",
             (user_id, subject, email, _encrypt_tokens(user_id, tokens)),
         )
 
 
 # Calendar and Drive requests need a short-lived access token. Reuse an unexpired token when its saved
 # details match the expected connection. Otherwise use the refresh grant to obtain verified credentials for
+def _save_new_drive_connection(user_id: UUID, subject: str, email: str | None, tokens: dict[str, Any]) -> None:
+    with database_session() as connection:
+        saved = _persist_google_connection(
+            connection,
+            """INSERT INTO google_connections (user_id, google_subject, google_email, token_ciphertext)
+               VALUES (%s, %s, %s, %s)
+               ON CONFLICT (user_id) DO NOTHING RETURNING user_id""",
+            (user_id, subject, email, _encrypt_tokens(user_id, tokens)),
+        ).fetchone()
+        if not saved:
+            raise GoogleOAuthProviderError("connection_changed")
+
+
+def _persist_google_connection(connection, statement: str, values: tuple):
+    # Translate only the duplicate-identity constraint. Other database failures keep their normal handling.
+    try:
+        return connection.execute(statement, values)
+    except UniqueViolation as error:
+        if error.diag.constraint_name == "uq_google_connections_active_subject":
+            raise GoogleOAuthProviderError("identity_in_use") from None
+        raise
+
+
 # the linked account before continuing.
 def _fresh_access_token(
     # Accept user ID as uuid.
@@ -983,6 +1031,7 @@ def _fresh_access_token(
     *,
     # Accept expected Google subject as str combined with no value.
     expected_google_subject: str | None = None,
+    required_scope: str | None = None,
 # Use str and int in tuple in the operation started above.
 ) -> tuple[str, int]:
     """Internal helper for the fresh access token step. It centralizes the transformation or guard used by the public workflow so callers share the same validation, authorization, and data-flow behavior."""
@@ -998,6 +1047,8 @@ def _fresh_access_token(
         raise HTTPException(status_code=404, detail="Document not found.")
     # Save decrypt tokens using user ID, “token_ciphertext” in row as tokens.
     tokens = _decrypt_tokens(user_id, row["token_ciphertext"])
+    if required_scope and not _scope_in_tokens(tokens, required_scope):
+        raise HTTPException(409, "Reconnect the same Google account and grant document creation access.")
     # Save “google_subject” in row as subject.
     subject = row["google_subject"]
     # Save “expires_at” from tokens if present as expires at.
@@ -1056,6 +1107,8 @@ def _fresh_access_token(
         # Use no value in the operation started above.
         ) from None
     # Return “access_token” in refreshed and “expires_in” in refreshed as a whole number to the caller.
+    if required_scope and not _scope_in_tokens(tokens, required_scope):
+        raise HTTPException(409, "Google did not renew document creation access. Reconnect and grant access.")
     return refreshed["access_token"], int(refreshed["expires_in"])
 
 
@@ -1072,6 +1125,10 @@ def _has_granted_scope(user_id: UUID, row: dict[str, Any], scope: str) -> bool:
         # Return no to the caller.
         return False
     # Save “scope” from tokens if present as granted scopes.
+    return _scope_in_tokens(tokens, scope)
+
+
+def _scope_in_tokens(tokens: dict[str, Any], scope: str) -> bool:
     granted_scopes = tokens.get("scope")
     # Return isinstance using granted scopes, str and scope appears in split on granted scopes to the caller.
     return isinstance(granted_scopes, str) and scope in granted_scopes.split()
@@ -1168,10 +1225,12 @@ def google_status(user: CurrentUser) -> dict[str, Any]:
         "picker_disabled_reason": "Google Picker remains disabled; P3 lists Drive files through the server-side connection.",
         # Put row is different from no value in the “connected” field.
         "connected": row is not None,
+        "identity_conflict": not row and google_identity_conflict(user["user_id_value"]),
         # Put “google_email” in row when row, otherwise no value in the “account_email” field.
         "account_email": row["google_email"] if row else None,
         # Put drive scope missing in the “drive_scope_missing” field.
         "drive_scope_missing": drive_scope_missing,
+        "drive_write_available": bool(row and _has_granted_scope(user["user_id_value"], row, DRIVE_FILE_SCOPE)),
         # Put calendar scope missing in the “calendar_scope_missing” field.
         "calendar_scope_missing": calendar_scope_missing,
     }
@@ -1183,7 +1242,7 @@ def google_status(user: CurrentUser) -> dict[str, Any]:
 # OAuth is the process in which Google asks a user to grant the app specific access. Generate a short-lived
 # challenge, save it with the current P3 account in the session, and send the browser to Google’s consent
 # page. Google returns that challenge along with its response.
-def start_google_oauth(request: Request, user: CurrentUser) -> RedirectResponse:
+def start_google_oauth(request: Request, user: CurrentUser, drive_write: bool = False) -> RedirectResponse:
     """Handle the start google oauth operation exposed by this module. The implementation below keeps request validation, authorization, persistence, and returned data aligned with the surrounding API."""
     # Save OAuth settings as settings.
     settings = _oauth_settings()
@@ -1193,6 +1252,10 @@ def start_google_oauth(request: Request, user: CurrentUser) -> RedirectResponse:
         raise HTTPException(status_code=503, detail="Google OAuth is not configured for this app.")
     # Generate an unpredictable challenge for this connection attempt. The callback has to return the same
     # value so the app can tie Google’s response to the attempt this browser started.
+    expected_binding = None
+    if drive_write:
+        require_permission(user, DOCUMENT_CREATE)
+        expected_binding = google_connection_binding(user["user_id_value"])
     state = secrets.token_urlsafe(36)
     # Save a record with “state”, “user_id”, “created_at” as “google_oauth_state” in session from request.
     request.session["google_oauth_state"] = {
@@ -1202,6 +1265,8 @@ def start_google_oauth(request: Request, user: CurrentUser) -> RedirectResponse:
         "user_id": str(user["user_id_value"]),
         # Put timestamp on now using utc from timezone on datetime as a whole number in the “created_at” field.
         "created_at": int(datetime.now(timezone.utc).timestamp()),
+        "drive_write": drive_write,
+        "expected_binding": expected_binding,
     }
     # Save a record with “client_id”, “redirect_uri”, “response_type”, “scope” and more fields as parameters.
     parameters = {
@@ -1212,7 +1277,7 @@ def start_google_oauth(request: Request, user: CurrentUser) -> RedirectResponse:
         # Put “code” in the “response_type” field.
         "response_type": "code",
         # Put join using OAuth scopes on “” in the “scope” field.
-        "scope": " ".join(OAUTH_SCOPES),
+        "scope": " ".join((*OAUTH_SCOPES, DRIVE_FILE_SCOPE) if drive_write else OAUTH_SCOPES),
         # Put state in the “state” field.
         "state": state,
         # Put “offline” in the “access_type” field.
@@ -1399,6 +1464,9 @@ def google_oauth_callback(
             # Return OAuth failure redirect using stage, reason to the caller.
             return _oauth_failure_redirect(stage, reason)
         # Save join using granted scope set in sorted order on “” as “scope” in token result.
+        drive_write = stored.get("drive_write") is True
+        if drive_write and DRIVE_FILE_SCOPE not in granted_scope_set:
+            return _oauth_failure_redirect(stage, "drive_write_scope_missing")
         token_result["scope"] = " ".join(sorted(granted_scope_set))
         # Save “userinfo” as stage.
         stage = "userinfo"
@@ -1425,6 +1493,18 @@ def google_oauth_callback(
         user_id = user["user_id_value"]
         # Start with an empty value for retained from.
         retained_from = None
+        if drive_write:
+            expected_binding = stored.get("expected_binding")
+            old = _connection(user_id)
+            if expected_binding and (
+                not old or old["google_subject"] != subject
+                or _subject_binding(user_id, subject) != expected_binding
+            ):
+                return _oauth_failure_redirect(stage, "identity_mismatch")
+            if expected_binding:
+                retained_from = old["token_ciphertext"]
+            elif old:
+                return _oauth_failure_redirect(stage, "connection_changed")
         # Save “refresh_token” from token result if present as refresh token.
         refresh_token = token_result.get("refresh_token")
         # Continue here if refresh token is no value.
@@ -1450,6 +1530,10 @@ def google_oauth_callback(
             verified = _refresh_google_grant(refresh_token, subject, settings)
             # Save “refresh_token” in verified as refresh token.
             refresh_token = verified["refresh_token"]
+            # A previously cached refresh grant cannot prove a new permission.
+            if drive_write and not _scope_in_tokens(verified, DRIVE_FILE_SCOPE):
+                if "scope" in verified or not _scope_in_tokens(old_tokens, DRIVE_FILE_SCOPE):
+                    return _oauth_failure_redirect(stage, "drive_write_scope_missing")
         # If the previous checks failed, try this case when the check for credential text using refresh token fails.
         elif not _credential_text(refresh_token):
             # Return OAuth failure redirect using stage, “invalid_token_response” to the caller.
@@ -1465,7 +1549,10 @@ def google_oauth_callback(
         # Continue here if retained from is no value.
         if retained_from is None:
             # Save tokens using user ID.
-            _save_tokens(user_id, subject, email, token_result)
+            if drive_write:
+                _save_new_drive_connection(user_id, subject, email, token_result)
+            else:
+                _save_tokens(user_id, subject, email, token_result)
         # Use this path when none of the preceding conditions matched.
         else:
             # Replace verified tokens.
@@ -1513,7 +1600,8 @@ def google_oauth_callback(
         return _oauth_failure_redirect(stage, "token_persistence_failed" if stage == "token_persistence" else "callback_failed")
 
     # Return redirect response using “/?google=connected#calendar” to the caller.
-    return RedirectResponse("/?google=connected#calendar", status_code=303, headers={"Cache-Control": "no-store"})
+    destination = "documents" if stored.get("drive_write") is True else "calendar"
+    return RedirectResponse(f"/?google=connected#{destination}", status_code=303, headers={"Cache-Control": "no-store"})
 
 
 # Connect POST /google/disconnect to the handler below. POST is the HTTP method the client uses here to
@@ -1830,69 +1918,26 @@ def _validate_calendar_event(payload: GoogleCalendarEventCreate) -> None:
 
 # Persist exactly the event parameters sent to the user for review.
 def store_calendar_event_drafts(user: dict[str, Any], drafts: list[dict[str, Any]]) -> None:
-    """Persist exactly the event parameters sent to the user for review."""
-    # Require the grant to add confirmed events to the linked Google Calendar. The shared permission helper
-    # stops this endpoint with HTTP 403 if the account lacks it.
+    """Store a personal draft for callers of the legacy Calendar confirmation API."""
     require_permission(user, GOOGLE_CALENDAR_CREATE)
-    # Take the signed-in user’s database ID from the checked account object. The database uses this value
-    # to identify the person doing the action.
     user_id = user["user_id_value"]
-    # Save connection using user ID as current.
     current = _connection(user_id)
-    # Continue here if the check for current fails.
     if not current:
-        # Stop this path by raising a web error response using status code set to 409, detail set to “Connect Google Calendar before drafting an event.”.
-        raise HTTPException(status_code=409, detail="Connect Google Calendar before drafting an event.")
-    # Save model fields from Google calendar event create as fields.
+        raise HTTPException(409, "Connect Google Calendar before drafting an event.")
     fields = GoogleCalendarEventCreate.model_fields
-    # Open a transaction for the database steps indented below. Related changes are committed together when
-    # the block finishes successfully, and an exception leaving the block rolls those changes back.
     with database_session() as connection:
-        # Repeat these steps for each draft in drafts.
         for draft in drafts:
-            # Save model validate using key paired with key in draft for each key in fields on Google calendar event create as payload.
             payload = GoogleCalendarEventCreate.model_validate({key: draft[key] for key in fields})
-            # Validate calendar event using payload.
             _validate_calendar_event(payload)
-            # Save one result row from the result of running a database insert involving calendar event approvals with a group of 4 items as stored.
-            stored = connection.execute(
-                # Add a row to the calendar_event_approvals table. Apply the stated update if the insert
-                # hits an existing key. Return fields from the affected row so the caller can tell whether
-                # a change happened. The driver receives the values for the placeholders separately from
-                # the query text.
+            connection.execute(
                 """INSERT INTO calendar_event_approvals
                        (draft_id, owner_user_id, google_subject, operation, parameters, expires_at)
                    VALUES (%s, %s, %s, 'google.calendar.create', %s, now() + interval '10 minutes')
-                   ON CONFLICT (draft_id) DO NOTHING RETURNING draft_id""",
-                # Use a group of 4 items in the operation started above.
-                (payload.draft_id, user_id, current["google_subject"],
-                 # Give this call “json” for mode.
-                 Jsonb(payload.model_dump(mode="json"))),
-            ).fetchone()
-            # Continue here if stored is no value.
-            if stored is None:
-                # Save one result row from the result of running a database read involving calendar event approvals with a group of 4 items as same.
-                same = connection.execute(
-                    # Ask the calendar_event_approvals table whether a matching row exists. The query only
-                    # needs the number one to signal a match. The WHERE conditions decide which rows
-                    # qualify. The driver receives the values for the placeholders separately from the
-                    # query text.
-                    """SELECT 1 FROM calendar_event_approvals
-                       WHERE draft_id = %s AND owner_user_id = %s AND google_subject = %s
-                         AND parameters = %s AND expires_at > clock_timestamp()
-                         AND consumed_at IS NULL AND cancelled_at IS NULL""",
-                    # Use a group of 4 items in the operation started above.
-                    (payload.draft_id, user_id, current["google_subject"],
-                     # Give this call “json” for mode.
-                     Jsonb(payload.model_dump(mode="json"))),
-                ).fetchone()
-                # Continue here if same is no value.
-                if same is None:
-                    # Stop this path by raising a web error response using status code set to 409, detail set to “This Calendar draft is no longer available. Start a new chat to draf…”.
-                    raise HTTPException(status_code=409, detail="This Calendar draft is no longer available. Start a new chat to draft another event.")
+                   ON CONFLICT (draft_id) DO NOTHING""",
+                (payload.draft_id, user_id, current["google_subject"], Jsonb(payload.model_dump(mode="json"))),
+            )
 
 
-# Work with calendar write subject.
 def _calendar_write_subject(user: dict[str, Any]) -> str:
     # Require the grant to add confirmed events to the linked Google Calendar. The shared permission helper
     # stops this endpoint with HTTP 403 if the account lacks it.
@@ -1948,7 +1993,7 @@ def approve_calendar_event(
             # query text.
             """UPDATE calendar_event_approvals SET approved_at = COALESCE(approved_at, now())
                WHERE draft_id = %s AND owner_user_id = %s AND google_subject = %s
-                 AND operation = 'google.calendar.create'
+                 AND operation = 'google.calendar.create' AND NOT requires_admin
                  AND expires_at > clock_timestamp() AND consumed_at IS NULL AND cancelled_at IS NULL
                RETURNING draft_id""",
             # Use draft ID and “user_id_value” in user and subject in the operation started above.
@@ -2012,7 +2057,7 @@ def cancel_calendar_event_draft(
             # query text.
             """UPDATE calendar_event_approvals SET cancelled_at = COALESCE(cancelled_at, now())
                WHERE draft_id = %s AND owner_user_id = %s AND google_subject = %s
-                 AND operation = 'google.calendar.create'
+                 AND operation = 'google.calendar.create' AND NOT requires_admin
                  AND expires_at > clock_timestamp() AND consumed_at IS NULL
                RETURNING draft_id""",
             # Use draft ID and “user_id_value” in user and subject in the operation started above.
@@ -2049,14 +2094,19 @@ def create_calendar_event(
     # Compare the form’s X-CSRF-Token header with the token in this browser session. Stop before changing
     # data if the header is missing or does not match.
     require_csrf(request, x_csrf_token)
-    # Save calendar write subject using user as subject.
     subject = _calendar_write_subject(user)
+    return _execute_calendar_event(reference.draft_id, request, user, subject)
+
+
+def _execute_calendar_event(
+    draft_id: UUID, request: Request, owner: dict[str, Any], subject: str,
+) -> dict[str, Any]:
     # Take the signed-in user’s database ID from the checked account object. The database uses this value
     # to identify the person doing the action.
-    user_id = user["user_id_value"]
+    user_id = owner["user_id_value"]
     # Identify the approval with three values. The draft must belong to this P3 account and the same
     # connected Google account.
-    approval_identity = (reference.draft_id, user_id, subject)
+    approval_identity = (draft_id, user_id, subject)
     # Open a transaction for the database steps indented below. Related changes are committed together when
     # the block finishes successfully, and an exception leaving the block rolls those changes back.
     with database_session() as connection:
@@ -2068,6 +2118,7 @@ def create_calendar_event(
             """SELECT parameters FROM calendar_event_approvals
                WHERE draft_id = %s AND owner_user_id = %s AND google_subject = %s
                  AND operation = 'google.calendar.create' AND approved_at IS NOT NULL
+                 AND NOT requires_admin
                  AND expires_at > clock_timestamp() AND consumed_at IS NULL AND cancelled_at IS NULL""",
             # Use approval identity in the operation started above.
             approval_identity,
@@ -2095,6 +2146,7 @@ def create_calendar_event(
             """UPDATE calendar_event_approvals SET consumed_at = now()
                WHERE draft_id = %s AND owner_user_id = %s AND google_subject = %s
                  AND operation = 'google.calendar.create' AND approved_at IS NOT NULL
+                 AND NOT requires_admin
                  AND expires_at > clock_timestamp() AND consumed_at IS NULL AND cancelled_at IS NULL AND parameters = %s
                  AND EXISTS (
                      SELECT 1 FROM users AS u JOIN user_roles AS ur USING (user_id)
@@ -2104,7 +2156,7 @@ def create_calendar_event(
                      WHERE u.user_id = calendar_event_approvals.owner_user_id
                        AND u.is_active AND r.is_active AND p.permission_key = %s
                  )
-               RETURNING draft_id""",
+                                RETURNING draft_id""",
             # Use all items from approval identity and jsonb using “parameters” in approval and Google calendar create in the operation started above.
             (*approval_identity, Jsonb(approval["parameters"]), GOOGLE_CALENDAR_CREATE),
         ).fetchone()
@@ -2114,123 +2166,57 @@ def create_calendar_event(
         # Stop this path by raising a web error response using status code set to 409, detail set to “This Calendar approval expired or was already used.”.
         raise HTTPException(status_code=409, detail="This Calendar approval expired or was already used.")
     # Save email with surrounding spaces removed in lowercase for each email in attendees from payload as attendees.
-    attendees = [email.strip().lower() for email in payload.attendees]
-    # Derive a stable Google event ID from the draft ID. If Google reports an ID conflict, the code can
-    # look for the specific event tied to this draft.
+    try:
+        result = insert_calendar_event(payload, access_token)
+    except HTTPException:
+        _audit_calendar_event_create(request, owner, outcome="error", result_count=0, reason_code="tool_error")
+        raise
+    _audit_calendar_event_create(
+        request, owner, outcome="success", result_count=1, completed_draft_id=draft_id,
+    )
+    return result
+
+
+def insert_calendar_event(payload: GoogleCalendarEventCreate, access_token: str) -> dict[str, Any]:
+    # The caller has already claimed the approved action. A stable event ID
+    # identifies the original write if Google reports an existing event.
     event_id = f"p3{payload.draft_id.hex}"
-    # Save a record with “id”, “summary”, “description”, “start” and more fields as event payload.
-    event_payload = {
-        # Put event ID in the “id” field.
+    attendees = [email.strip().lower() for email in payload.attendees]
+    event = {
         "id": event_id,
-        # Put summary from payload in the “summary” field.
         "summary": payload.summary,
-        # Put description from payload in the “description” field.
         "description": payload.description,
-        # Put a record with “dateTime” in the “start” field.
         "start": {"dateTime": payload.start.isoformat()},
-        # Put a record with “dateTime” in the “end” field.
         "end": {"dateTime": payload.end.isoformat()},
-        # Put a record with “private” in the “extendedProperties” field.
         "extendedProperties": {"private": {"p3DraftId": str(payload.draft_id)}},
     }
-    # Continue here if attendees.
     if attendees:
-        # Save a record with “email” for each email in attendees as “attendees” in event payload.
-        event_payload["attendees"] = [{"email": email} for email in attendees]
-    # Ask Google to send notifications when the event includes attendees. An event with no attendees needs
-    # no invitation updates.
-    send_updates = "all" if attendees else "none"
-    # Save text combining “/calendars/primary/events?sendUpdates=” with calendar API, send updates as event URL.
-    event_url = f"{CALENDAR_API}/calendars/primary/events?sendUpdates={send_updates}"
-    # Try the indented steps so the error handling below can respond if something fails.
+        event["attendees"] = [{"email": email} for email in attendees]
+    endpoint = f"{CALENDAR_API}/calendars/primary/events"
     try:
-        # Try the indented steps so the error handling below can respond if something fails.
         try:
-            # Save Google request using event URL as content.
             content = _google_request(
-                # Use event URL in the operation started above.
-                event_url,
-                # Give this call “POST” for method.
+                f"{endpoint}?sendUpdates={'all' if attendees else 'none'}",
                 method="POST",
-                # Give this call a record with “Authorization”, “Content-Type”, “Accept” for headers.
-                headers={
-                    # Put text combining “Bearer” with access token in the “Authorization” field.
-                    "Authorization": f"Bearer {access_token}",
-                    # Put “application/json” in the “Content-Type” field.
-                    "Content-Type": "application/json",
-                    # Put “application/json” in the “Accept” field.
-                    "Accept": "application/json",
-                },
-                # Give this call encode using “utf-8” on dumps using event payload on JSON for body.
-                body=json.dumps(event_payload, separators=(",", ":")).encode("utf-8"),
+                headers={"Authorization": f"Bearer {access_token}",
+                         "Content-Type": "application/json", "Accept": "application/json"},
+                body=json.dumps(event, separators=(",", ":")).encode("utf-8"),
             )
-            # Save loads using decode using “utf-8” on content on JSON as created.
             created = json.loads(content.decode("utf-8"))
-        # Use this recovery path if Google conflict error occurs.
         except GoogleConflictError:
-            # Save Google JSON using text combining “/calendars/primary/events/” with calendar API, quote using event ID, access token as created.
-            created = _google_json(
-                # Give this call empty text for safe.
-                f"{CALENDAR_API}/calendars/primary/events/{quote(event_id, safe='')}",
-                # Use access token in the operation started above.
-                access_token,
-            )
-            # Save “private” from “extendedProperties” from created if present or an empty lookup table, using an empty lookup table when it is missing as private.
-            private = (created.get("extendedProperties") or {}).get("private", {})
-            # In the conflict path, verify that the existing Google event carries this draft’s ID before
-            # treating it as the result.
-            if private.get("p3DraftId") != str(payload.draft_id):
-                # Run audit calendar event create.
-                _audit_calendar_event_create(
-                    # Give this call “denied” for outcome.
-                    request, user, outcome="denied", result_count=0, reason_code="invalid_tool_call"
-                )
-                # Stop this path by raising a web error response using status code set to 409, detail set to “This event ID is already in use.”.
+            created = _google_json(f"{endpoint}/{quote(event_id, safe='')}", access_token)
+            if (created.get("extendedProperties") or {}).get("private", {}).get("p3DraftId") != str(payload.draft_id):
                 raise HTTPException(status_code=409, detail="This event ID is already in use.")
-        # Continue here if the opposite of isinstance using created, dict or “id” from created if present differs from event ID.
         if not isinstance(created, dict) or created.get("id") != event_id:
-            # Stop this path by raising Google service error.
             raise GoogleServiceError
-        # Save a record with “created”, “event” as result.
-        result = {
-            # Put yes in the “created” field.
-            "created": True,
-            # Put a record with “id”, “summary”, “start”, “end” and more fields in the “event” field.
-            "event": {
-                # Put event ID in the “id” field.
-                "id": event_id,
-                # Put the part of “summary” from created, using summary from payload when it is missing as text from the beginning up to 200 in the “summary” field.
-                "summary": str(created.get("summary", payload.summary))[:200],
-                # Put “dateTime” from “start” from created if present or an empty lookup table, using isoformat on start from payload when it is missing in the “start” field.
-                "start": (created.get("start") or {}).get("dateTime", payload.start.isoformat()),
-                # Put “dateTime” from “end” from created if present or an empty lookup table, using isoformat on end from payload when it is missing in the “end” field.
-                "end": (created.get("end") or {}).get("dateTime", payload.end.isoformat()),
-                # Put “htmlLink” from created if present in the “html_link” field.
-                "html_link": created.get("htmlLink"),
-            },
-        }
-    # An earlier check already decided what HTTP response to send. Keep that status and message when
-    # passing the error upward.
-    except HTTPException:
-        # Pass the same error on to the caller.
-        raise
-    # Use this recovery path if Google service error and unicode decode error and JSON decode error from JSON occurs.
     except (GoogleServiceError, UnicodeDecodeError, json.JSONDecodeError) as error:
-        # Run audit calendar event create.
-        _audit_calendar_event_create(
-            # Give this call “error” for outcome.
-            request, user, outcome="error", result_count=0, reason_code="tool_error"
-        )
-        # Stop this path by raising safe Google failure using error.
         raise _safe_google_failure(error) from error
-
-    # Run audit calendar event create.
-    _audit_calendar_event_create(
-        # Give this call “success” for outcome.
-        request, user, outcome="success", result_count=1, completed_draft_id=payload.draft_id
-    )
-    # Return result to the caller.
-    return result
+    return {"created": True, "event": {
+        "id": event_id, "summary": str(created.get("summary", payload.summary))[:200],
+        "start": (created.get("start") or {}).get("dateTime", payload.start.isoformat()),
+        "end": (created.get("end") or {}).get("dateTime", payload.end.isoformat()),
+        "html_link": created.get("htmlLink"),
+    }}
 
 
 # Connect GET /google/drive/files to the handler below. GET is the HTTP method the browser uses here to
@@ -2261,7 +2247,7 @@ def list_selected_drive_files(user: CurrentUser) -> dict[str, list[dict[str, Any
             # Read matching data from the google_drive_selections table. The WHERE conditions decide which
             # rows qualify. The driver receives the values for the placeholders separately from the query
             # text.
-            """SELECT s.file_id, s.name, s.mime_type, s.modified_time, s.created_at
+            """SELECT s.file_id, s.name, s.mime_type, s.modified_time, s.created_at, s.provider_created_at
                FROM google_drive_selections AS s
                JOIN google_connections AS g
                  ON g.user_id = s.owner_user_id
@@ -2271,6 +2257,7 @@ def list_selected_drive_files(user: CurrentUser) -> dict[str, list[dict[str, Any
             # Use “user_id_value” in user and “google_subject” in current in the operation started above.
             (user["user_id_value"], current["google_subject"]),
         ).fetchall()
+        company_files = _foreign_company_file_ids(connection, user["user_id_value"], [row["file_id"] for row in rows])
     # Return a record with “items” to the caller.
     return {
         # Put a record with “file_id”, “name”, “mime_type”, “modified_time” and more fields for each row in rows in the “items” field.
@@ -2287,9 +2274,15 @@ def list_selected_drive_files(user: CurrentUser) -> dict[str, list[dict[str, Any
                 "modified_time": row["modified_time"],
                 # Put “Your Google Drive” in the “source” field.
                 "source": "Your Google Drive",
+                "storage_provider": "Google Drive",
+                "connection_name": current["google_email"],
+                "created_at": row["provider_created_at"],
+                "access_status": "Selected for this connection",
+                "source_url": f"https://docs.google.com/document/d/{quote(row['file_id'], safe='')}/edit",
             }
             # Use row in the operation started above.
             for row in rows
+            if row["file_id"] not in company_files
         ]
     }
 
@@ -2418,10 +2411,12 @@ def list_available_google_docs(
         )
     # Save “nextPageToken” from result if present as next page token.
     next_page_token = result.get("nextPageToken")
+    with database_session() as connection:
+        company_files = _foreign_company_file_ids(connection, user["user_id_value"], [row["file_id"] for row in items])
     # Return a record with “items”, “next_page_token” to the caller.
     return {
         # Put items in the “items” field.
-        "items": items,
+        "items": [row for row in items if row["file_id"] not in company_files],
         # Put next page token when isinstance using next page token, str, otherwise no value in the “next_page_token” field.
         "next_page_token": next_page_token if isinstance(next_page_token, str) else None,
     }
@@ -2472,7 +2467,7 @@ def select_drive_file(
         user["user_id_value"], expected_google_subject=google_subject
     )
     # Save text combining “/files/” with drive API, quote using file ID from payload, urlencode using a record with “fields” as URL.
-    url = f"{DRIVE_API}/files/{quote(payload.file_id, safe='')}?{urlencode({'fields': 'id,name,mimeType,modifiedTime'})}"
+    url = f"{DRIVE_API}/files/{quote(payload.file_id, safe='')}?{urlencode({'fields': 'id,name,mimeType,modifiedTime,createdTime'})}"
     # Try the indented steps so the error handling below can respond if something fails.
     try:
         # Save Google JSON using URL, access token as metadata.
@@ -2492,6 +2487,13 @@ def select_drive_file(
         # Stop this path by raising a web error response using status code set to 422, detail set to “Google did not return a usable document name.”.
         raise HTTPException(status_code=422, detail="Google did not return a usable document name.")
     # Save “modifiedTime” from metadata if present as modified time.
+    provider_created = metadata.get("createdTime")
+    try:
+        provider_created_at = datetime.fromisoformat(provider_created) if isinstance(provider_created, str) else None
+        if provider_created_at and not provider_created_at.tzinfo:
+            provider_created_at = None
+    except ValueError:
+        provider_created_at = None
     modified_time = metadata.get("modifiedTime")
     # Try the indented steps so the error handling below can respond if something fails.
     try:
@@ -2505,19 +2507,22 @@ def select_drive_file(
     # the block finishes successfully, and an exception leaving the block rolls those changes back.
     with database_session() as connection:
         # Save one result row from the result of running a database insert involving Google drive selections, Google connections with a group of 7 items as inserted.
+        if _foreign_company_file_ids(connection, user["user_id_value"], [payload.file_id]):
+            raise HTTPException(404, "Company documents must be opened from the Company X catalogue.")
         inserted = connection.execute(
             # Add a row to the google_drive_selections table. Apply the stated update if the insert hits an
             # existing key. Return fields from the affected row so the caller can tell whether a change
             # happened. The WHERE conditions decide which rows qualify. The driver receives the values for
             # the placeholders separately from the query text.
             """INSERT INTO google_drive_selections (
-                   owner_user_id, file_id, name, mime_type, modified_time, google_subject)
-               SELECT %s, %s, %s, %s, %s, g.google_subject
+                   owner_user_id, file_id, name, mime_type, modified_time, provider_created_at, google_subject)
+               SELECT %s, %s, %s, %s, %s, %s, g.google_subject
                FROM google_connections AS g
                WHERE g.user_id = %s AND g.google_subject = %s
                ON CONFLICT (owner_user_id, file_id) DO UPDATE SET
                    name = EXCLUDED.name, mime_type = EXCLUDED.mime_type,
                    modified_time = EXCLUDED.modified_time,
+                   provider_created_at = COALESCE(EXCLUDED.provider_created_at, google_drive_selections.provider_created_at),
                    google_subject = EXCLUDED.google_subject
                RETURNING file_id""",
             # Use a group of 7 items in the operation started above.
@@ -2532,6 +2537,7 @@ def select_drive_file(
                 DOCS_MIME_TYPE,
                 # Use parsed modified time in the operation started above.
                 parsed_modified_time,
+                provider_created_at,
                 # Use “user_id_value” in user in the operation started above.
                 user["user_id_value"],
                 # Use Google subject in the operation started above.
@@ -2775,6 +2781,8 @@ def _read_selected_google_doc(
     # the block finishes successfully, and an exception leaving the block rolls those changes back.
     with database_session() as connection:
         # Save one result row from the result of running a database read involving Google drive selections, Google connections with user ID and file ID and “google_subject” in current as selected.
+        if _foreign_company_file_ids(connection, user_id, [file_id]):
+            raise HTTPException(404, "Document not found.")
         selected = connection.execute(
             # Read matching data from the google_drive_selections table. The WHERE conditions decide which
             # rows qualify. The driver receives the values for the placeholders separately from the query
@@ -2798,7 +2806,17 @@ def _read_selected_google_doc(
         # Give this call “google_subject” in selected for expected Google subject.
         user_id, expected_google_subject=selected["google_subject"]
     )
-    # Save text combining “/files/” with drive API, quote using file ID, urlencode using a record with “mimeType” as URL.
+    body = _export_doc_text(file_id, access_token)
+    return {
+        "file_id": file_id, "title": selected["name"], "body": body,
+        "source": "Your Google Drive",
+        "source_url": f"https://docs.google.com/document/d/{quote(file_id, safe='')}/edit",
+    }
+
+
+def _export_doc_text(file_id: str, access_token: str) -> str:
+    # The caller has already checked P3 access. Google independently checks this account's access
+    # when Drive exports the current text. The same size and decoding limits apply to all callers.
     url = f"{DRIVE_API}/files/{quote(file_id, safe='')}/export?{urlencode({'mimeType': 'text/plain'})}"
     # Try the indented steps so the error handling below can respond if something fails.
     try:
@@ -2819,21 +2837,8 @@ def _read_selected_google_doc(
     # Try the indented steps so the error handling below can respond if something fails.
     try:
         # Save decode using “utf-8” on content as body.
-        body = content.decode("utf-8")
+        return content.decode("utf-8")
     # Use this recovery path if unicode decode error occurs.
     except UnicodeDecodeError as error:
         # Stop this path by raising a web error response using status code set to 502, detail set to “Google returned an unsupported document format.”.
         raise HTTPException(status_code=502, detail="Google returned an unsupported document format.") from error
-    # Return a record with “file_id”, “title”, “body”, “source” and more fields to the caller.
-    return {
-        # Put file ID in the “file_id” field.
-        "file_id": file_id,
-        # Put “name” in selected in the “title” field.
-        "title": selected["name"],
-        # Put body in the “body” field.
-        "body": body,
-        # Put “Your Google Drive” in the “source” field.
-        "source": "Your Google Drive",
-        # Put text combining “https://docs.google.com/document/d/” with quote using file ID in the “source_url” field.
-        "source_url": f"https://docs.google.com/document/d/{quote(file_id, safe='')}/edit",
-    }

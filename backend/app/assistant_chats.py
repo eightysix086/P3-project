@@ -163,6 +163,11 @@ def _safe_message_sources(connection: Any, user: dict[str, Any], sources: list[d
                     if not any(item.get("file_id") == raw_id for item in allowed):
                         # Return no to the caller.
                         return False
+            elif kind in {"company_google_catalogue", "company_google_document"}:
+                from app.company_documents import verify_google_source
+
+                if not verify_google_source(connection, user, source):
+                    return False
             # Use this path when none of the preceding conditions matched.
             else:
                 # Return no to the caller.
@@ -185,13 +190,14 @@ def _serialize_messages(connection: Any, user: dict[str, Any], conversation_id: 
     rows = connection.execute(
         # Read matching data from the assistant_messages table. The WHERE conditions decide which rows
         # qualify. The driver receives the values for the placeholders separately from the query text.
-        """SELECT message_id, role, content, sources, created_at, calendar_draft_ids
+        """SELECT message_id, role, content, sources, created_at, calendar_draft_ids, action_ticket_ids
            FROM assistant_messages WHERE conversation_id = %s
            ORDER BY sequence_number""",
         # Use conversation ID in the operation started above.
         (conversation_id,),
     ).fetchall()
     # Use Google calendar create, has permission from the project’s policy file.
+    from app.action_tickets import owned_action_tickets
     from app.policy import GOOGLE_CALENDAR_CREATE, has_permission
 
     # Save draft for each row in rows as draft IDs.
@@ -222,6 +228,10 @@ def _serialize_messages(connection: Any, user: dict[str, Any], conversation_id: 
                 # Include all the fields from “parameters” in draft.
                 **draft["parameters"], "state": draft["state"], "conflict_check_available": False,
             }
+    action_ids = list({ticket for row in rows for ticket in row["action_ticket_ids"]})
+    actions = {ticket["ticket_id"]: ticket for ticket in
+               owned_action_tickets(connection, user, action_ids)} if action_ids else {}
+
     # Start a list named messages.
     messages = []
     # Repeat these steps for each row in rows.
@@ -234,6 +244,9 @@ def _serialize_messages(connection: Any, user: dict[str, Any], conversation_id: 
         # Append a record with “calendar_event_drafts”, “message_id”, “role”, “content” and more fields to messages.
         messages.append({
             # Put draft ID in drafts for each draft ID in “calendar_draft_ids” in row where draft ID appears in drafts when authorized, otherwise an empty list in the “calendar_event_drafts” field.
+            "action_tickets": [
+                actions[str(ticket_id)] for ticket_id in row["action_ticket_ids"] if str(ticket_id) in actions
+            ] if authorized else [],
             "calendar_event_drafts": [
                 # Use draft ID in drafts in the operation started above.
                 drafts[draft_id] for draft_id in row["calendar_draft_ids"] if draft_id in drafts
@@ -372,7 +385,8 @@ def persist_assistant_turn(request: Request, user: dict[str, Any], conversation_
                            # Accept prompt as str.
                            prompt: str, answer: str, sources: list[dict[str, str]],
                            # Accept calendar draft IDs as uuid in list combined with no value.
-                           *, calendar_draft_ids: list[UUID] | None = None) -> None:
+                           *, calendar_draft_ids: list[UUID] | None = None,
+                           action_ticket_ids: list[UUID] | None = None) -> None:
     """Persist each exchange with its bounded source and Calendar draft references."""
     # Continue here if the opposite of answer or the length of answer is greater than 6000.
     if not answer or len(answer) > 6000:
@@ -417,10 +431,10 @@ def persist_assistant_turn(request: Request, user: dict[str, Any], conversation_
         connection.execute(
             # Add a row to the assistant_messages table. The driver receives the values for the
             # placeholders separately from the query text.
-            """INSERT INTO assistant_messages (message_id, conversation_id, sequence_number, role, content, sources, calendar_draft_ids)
-               VALUES (%s, %s, %s, 'assistant', %s, %s, %s)""",
+            """INSERT INTO assistant_messages (message_id, conversation_id, sequence_number, role, content, sources, calendar_draft_ids, action_ticket_ids)
+               VALUES (%s, %s, %s, 'assistant', %s, %s, %s, %s)""",
             # Use a group of 6 items in the operation started above.
-            (uuid4(), conversation_id, next_sequence + 1, answer, Jsonb(sources[:10]), calendar_draft_ids or []),
+            (uuid4(), conversation_id, next_sequence + 1, answer, Jsonb(sources), calendar_draft_ids or [], action_ticket_ids or []),
         )
         # Save the part of join using split on prompt on “” from the beginning up to 120 or “New chat” as title.
         title = " ".join(prompt.split())[:120] or "New chat"

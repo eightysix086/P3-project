@@ -83,8 +83,8 @@ def test_plural_meetings_question_offers_calendar_read_tool(monkeypatch):
     names = {tool["name"] for tool in tools}
     # Fail this check unless “read_google_calendar_events” appears in names.
     assert "read_google_calendar_events" in names
-    # Fail this check unless “draft_google_calendar_event” appears in names.
-    assert "draft_google_calendar_event" in names
+    # Require a calendar lookup to expose no event drafting operation.
+    assert "draft_google_calendar_event" not in names
 
 
 # Check that selected doc retrieval resolves an explicit title.
@@ -97,6 +97,8 @@ def test_selected_doc_retrieval_resolves_an_explicit_title(monkeypatch):
     selected = [
         # Use a record with “file_id”, “title” in the operation started above.
         {"file_id": "leadership-file", "title": "Leadership Brief"},
+        # This title shares a word with the requested document. Its body must stay out of the retrieval.
+        {"file_id": "check-file", "title": "Check"},
         # Use a record with “file_id”, “title” in the operation started above.
         {"file_id": "connection-check-file", "title": "P3 Google Docs Connection Check"},
     ]
@@ -133,6 +135,10 @@ def test_selected_doc_retrieval_resolves_an_explicit_title(monkeypatch):
 
     # Fail this check unless calls equals “connection-check-file”.
     assert calls == ["connection-check-file"]
+    # Both files should match if the prompt mentions the shorter title separately.
+    assert google.matching_selected_drive_titles(
+        "Compare P3 Google Docs Connection Check with the document 'Check'.", selected
+    ) == {"connection-check-file", "check-file"}
     # Fail this check unless “result_count” in result equals 1.
     assert result["result_count"] == 1
     # Fail this check unless “title” in item at position 0 in “items” in result (counting from zero) equals “P3 Google Docs Connection Check”.
@@ -584,8 +590,8 @@ def test_calendar_question_prefetches_events_without_model_tool_call(monkeypatch
     tool_names = {tool["name"] for tool in calls[1]["tools"]}
     # Fail this check unless “read_google_calendar_events” is missing from tool names.
     assert "read_google_calendar_events" not in tool_names
-    # Fail this check unless “draft_google_calendar_event” appears in tool names.
-    assert "draft_google_calendar_event" in tool_names
+    # The model can answer from retrieved evidence without proposing a Calendar write.
+    assert "draft_google_calendar_event" not in tool_names
     # Fail this check unless sources equals source.
     assert sources == [source]
     # Fail this check unless count equals 1.
@@ -674,8 +680,6 @@ def test_scheduling_request_keeps_user_confirmed_calendar_draft_tool(monkeypatch
             + '","description":"Project check-in","attendees":[]}'
         ),
     )
-    # Save a record with “type”, “id”, “label” as source.
-    source = {"type": "calendar", "id": "range-start/range-end", "label": "Google Calendar"}
     # Start a list named calls.
     calls = []
 
@@ -694,27 +698,13 @@ def test_scheduling_request_keeps_user_confirmed_calendar_draft_tool(monkeypatch
             from app.assistant_provider import ProviderResponse
 
             # Fail this check unless “Synthetic existing event” appears in “content” in item at position 0 in input items (counting from zero).
-            assert "Synthetic existing event" in input_items[0]["content"]
+            assert "Synthetic existing event" not in input_items[0]["content"]
             # Return provider response using empty text, draft call, an empty list to the caller.
             return ProviderResponse("", [draft_call], [])
 
     # Work with execute.
     def execute(_request, _user, call, arguments, _target_id):
         # Continue here if name from call equals “read_google_calendar_events”.
-        if call.name == "read_google_calendar_events":
-            # Return a record with “items”, “result_count” and source to the caller.
-            return (
-                # Use a record with “items”, “result_count” in the operation started above.
-                {
-                    # Put a record with “summary”, “start” in the “items” field.
-                    "items": [{"summary": "Synthetic existing event", "start": start.isoformat()}],
-                    # Put 1 in the “result_count” field.
-                    "result_count": 1,
-                },
-                # Use source in the operation started above.
-                [source],
-            )
-        # Fail this check unless name from call equals “draft_google_calendar_event”.
         assert call.name == "draft_google_calendar_event"
         # Return a record with “draft”, “result_count” and an empty list to the caller.
         return (
@@ -754,9 +744,9 @@ def test_scheduling_request_keeps_user_confirmed_calendar_draft_tool(monkeypatch
     # Fail this check unless “draft_google_calendar_event” appears in “name” in tool for each tool in “tools” in item at position 0 in calls (counting from zero).
     assert "draft_google_calendar_event" in {tool["name"] for tool in calls[0]["tools"]}
     # Fail this check unless sources equals source.
-    assert sources == [source]
+    assert sources == []
     # Fail this check unless count equals 1.
-    assert count == 1
+    assert count == 0
     # Fail this check unless requests equals an empty list.
     assert requests == []
     # Fail this check unless “summary” in item at position 0 in drafts (counting from zero) equals “Synthetic review”.

@@ -76,6 +76,12 @@ AuditOperation = Literal[
     "google.calendar.create",
     # Use “google.calendar.approve” in the operation started above.
     "google.calendar.approve",
+    "action_ticket.prepare",
+    "action_ticket.approve",
+    "action_ticket.decline",
+    "action_ticket.execute",
+    "google.calendar.request",
+    "google.calendar.review",
     # Use “access.request” in the operation started above.
     "access.request",
     # Use “approval.review” in the operation started above.
@@ -92,7 +98,7 @@ AuditOperation = Literal[
 # Save “success” and “denied” and “error” in literal as audit outcome.
 AuditOutcome = Literal["success", "denied", "error"]
 # Save a group of 5 items in literal combined with no value as audit target type.
-AuditTargetType = Literal["ticket", "document", "access_request", "user", "assistant_chat"] | None
+AuditTargetType = Literal["ticket", "document", "access_request", "user", "assistant_chat", "calendar_request", "action_ticket"] | None
 # Save a group of 14 items in literal combined with no value as audit reason.
 AuditReason = Literal[
     # Use a group of 14 items in the operation started above.

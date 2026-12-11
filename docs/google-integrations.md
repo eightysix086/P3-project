@@ -41,13 +41,20 @@ callback is bound to that P3 session and uses the configured local redirect:
 Automated Google OAuth tests use mocks. They do not verify a live OAuth
 exchange, token refresh/revocation, Calendar API call, or Google Docs export.
 
+## Create Google Docs through the assistant
+
+Asking the assistant to create a document now prepares a Google Docs ticket by default. The ticket shows the exact title and text, the bound Google account, and the destination **My Drive root**. Use **Approve & execute** after reviewing it, or **Decline**. To keep the document entirely in P3, explicitly ask for an internal document in the Company X library.
+
+The backend claims the approval once before contacting Google. Drive creates a native Google Doc in My Drive and assigns it a private app property for the ticket ID. P3 checkpoints that file ID, writes the approved text using the Google Docs API, and then verifies Drive ownership, folder, and exact Docs text. Only a verified file is added to the owner’s private selections. P3 uses the existing live Drive export for reading and summarization. Manual edits are therefore visible on future reads where the current Google grant still permits access.
+
+A Google API timeout or an incomplete write does not return the ticket to pending. A safe read can reconcile an uncertain creation against its private ticket property. P3 never sends a second create or insert request for the same approval. An incomplete result with a recorded file ID shows **Inspect Google Doc**, so the owner can inspect it in My Drive. P3 preserves incomplete files for inspection and applies company sharing only after verifying the file and approved content.
+
 ## Google Cloud setup
 
 Use a local demo Google Cloud project. Do not publish the application, submit
 it for Google verification, or enable paid services as part of this setup.
 
-1. Enable **Google Calendar API** and **Google Drive API**. The app exports
-   Docs through Drive API `files.export`; it does not call Google Docs API.
+1. In the Google Cloud project used by the local OAuth client, enable **Google Docs API** (`docs.googleapis.com`) and keep **Google Drive API** (`drive.googleapis.com`) and **Google Calendar API** enabled. Drive creates the file, the Docs API writes and verifies the text, and Drive exports current text for authorized retrieval. [Enable Google Workspace APIs](https://developers.google.com/workspace/guides/enable-apis)
 2. Configure the Google Auth consent screen for the three test accounts. If
    the audience is in testing mode, add each test account as a test user. Keep
    it in testing mode; do not publish or submit for verification. External
@@ -71,6 +78,7 @@ it for Google verification, or enable paid services as part of this setup.
    restricted; public release requires Google's restricted-scope verification,
    and server-side storage or transmission of restricted data can require a
    security assessment.
+5. Under Google Auth Platform **Data Access**, add `https://www.googleapis.com/auth/drive.file` for creation. P3 requests this extra scope only when the user selects **Grant Google Doc creation access**. Google must explicitly return the grant. An existing read-only token cannot authorize creation. The narrow scope covers files used with this app. P3 adds no full-Drive write scope. [Google Docs OAuth scopes](https://developers.google.com/workspace/docs/api/auth)
 
 Google's current documentation describes the server OAuth flow, Calendar
 scopes, Drive scope requirements, and Drive export here:
@@ -106,7 +114,7 @@ connection succeeds. When the Drive status asks for **Grant Drive access**, use
 it to approve the new read-only Drive scope. Afterward, **Choose a document
 from your Drive** opens the server-side chooser. Search by name, add Docs to
 P3, and use **Remove** to stop including a Doc in P3. Refresh the chooser to
-see newly created Drive Docs.
+see newly created Drive Docs. To create a Doc through P3, choose **Grant Google Doc creation access** on the Documents page or pending ticket. Sign in to the same dedicated Google account and approve the additional consent. After returning, reopen the pending ticket if it is still within its approval window. Repeat for John or Michael only when testing with their own dedicated Google account.
 
 The Calendar page reads the connected user's primary calendar. To create
 events, reconnect Google and approve the owned-calendar event permission. If a
@@ -190,6 +198,20 @@ and John so the identity selected on Google's consent screen is explicit.
    the reconnect state. Reauthorize if needed, then test **Disconnect** and
    verify that the account's private selections clear.
 
-Google Docs remain read-only in P3. Creating the disposable Google fixture in
-Google Docs prepares a test of P3 selection and reading. Authoring from the
-P3 assistant saves an internal Company X document in PostgreSQL.
+The earlier acceptance run covered existing Drive selections and read-only export. For the new write test, grant creation access, prepare an assistant ticket, and verify in the dedicated Google account that the file appears only after approval. Edit the disposable document in Google Docs and ask P3 for a fresh summary to check the live retrieval path.
+
+## Company documents and external permissions
+
+The Company documents catalogue uses verified P3 creation records to identify native Google Docs. Files that a user selects from Drive stay in that user's private list unless a separate company workflow applies. **Import for CEO** publishes a separate internal snapshot when the file owner chooses to do so.
+
+A new creation ticket shows the company reader when that Google account is connected. Approval creates the file in the requester's My Drive and grants Google reader access on that file to the dedicated company administrator bound in the ticket. The owner can also prepare a company share for a previously created Google Doc. P3 checks ownership and the original creation reference before changing the permission. Google readers must still pass Google’s own file permission checks using their own P3 connection. [Google Drive sharing and permissions](https://developers.google.com/workspace/drive/api/guides/manage-sharing)
+
+Each active P3 account needs a distinct Google identity. If the connection screen reports a conflict, connect the account holder's own dedicated Google account. P3 preserves the existing record and Google ownership of files previously created with the conflicting connection.
+
+## Request temporary access to a registered Google Doc
+
+The document owner can use **Copy request reference** on a registered Google Doc. A connected employee can submit that reference and a reason under **Access requests**. Pending or declined requests carry no read grant. The existing administrator queue shows the exact document, requester and eight-hour permission. The employee cannot activate a Google request themselves.
+
+After the administrator approves, P3 checks that the original file owner and the requester still have their bound Google connections. It uses the owner's file-scoped grant to request one Google `reader` permission for the requester with a native expiration. If Google confirms the permission and its expiration, P3 records the same expiry. The requester then opens or summarizes the company file through their own Google connection. P3 rechecks the local grant and Google access when it reads the file and when it reopens document-backed chat history. Other employees' registered company files go through the Company X catalogue. They cannot be selected as private files to bypass that check.
+
+Google account eligibility determines whether the provider can set an expiration. The dedicated demo account returned `cannotSetExpiration` during the live test. Company X records the administrator's decision, reports that the grant failed, and leaves employee access closed. The internal eight-hour approval workflow remains available for eligible internal Company X documents. [Google Drive API expiration](https://developers.google.com/workspace/drive/api/guides/manage-sharing#set_an_expiration_date) · [Google account eligibility](https://support.google.com/drive/answer/7166529)

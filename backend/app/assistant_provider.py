@@ -225,6 +225,7 @@ class OllamaChatProvider:
         input_items: list[dict[str, Any]],
         # Accept tools as str and any in dict in list.
         tools: list[dict[str, Any]],
+        output_schema: dict[str, Any] | None = None,
     # Use provider response in the operation started above.
     ) -> ProviderResponse:
         # Save a record with “role”, “content” as messages.
@@ -341,6 +342,11 @@ class OllamaChatProvider:
             # Put a record with “num_predict” in the “options” field.
             "options": {"num_predict": MAX_OUTPUT_TOKENS},
         }
+        if output_schema is not None:
+            # The local backend constrains generation to a data shape. The
+            # application still validates that shape before preparing a ticket.
+            request["format"] = output_schema
+            request["options"]["temperature"] = 0.1
         # Continue here if tools.
         if tools:
             # Save chat tool using tool for each tool in tools as “tools” in request.
@@ -407,6 +413,13 @@ class OllamaChatProvider:
         output_items = [{"type": "ollama_chat_message", "message": assistant_message}]
         # Return provider response using content, calls, output items to the caller.
         return ProviderResponse(content, calls, output_items)
+
+    def create_structured_response(
+        self, *, instructions: str, input_items: list[dict[str, Any]], schema: dict[str, Any],
+    ) -> ProviderResponse:
+        return self.create_response(
+            instructions=instructions, input_items=input_items, tools=[], output_schema=schema,
+        )
 
     # Check the local service and required model without sending user data.
     def is_ready(self) -> bool:

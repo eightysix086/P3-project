@@ -33,17 +33,18 @@ from app.policy import DOCUMENT_CREATE, DOCUMENT_READ_ROLE, require_permission
 router = APIRouter(prefix="/documents", tags=["documents"])
 
 
-# These SQL conditions decide who can see each document row. They check a matching active role, an
-# unexpired personal grant for a non-Drive document, the Drive import owner, or the document’s author. Each
-# placeholder receives the same current user ID.
+# These conditions give active administrators access to the Company X library. Other accounts need
+# an active role grant, an unexpired personal grant, or ownership. All placeholders use the caller's ID.
 _ACCESS_CLAUSE = """
 (
 EXISTS (
     SELECT 1
-    FROM document_role_grants AS drg
-    JOIN user_roles AS ur ON ur.role_id = drg.role_id
+    FROM user_roles AS ur
     JOIN roles AS r ON r.role_id = ur.role_id AND r.is_active
-    WHERE drg.document_id = d.document_id AND ur.user_id = %s
+    WHERE ur.user_id = %s AND (r.role_key = 'administrator' OR EXISTS (
+        SELECT 1 FROM document_role_grants AS drg
+        WHERE drg.document_id = d.document_id AND drg.role_id = r.role_id
+    ))
 )
 OR EXISTS (
     SELECT 1 FROM document_user_grants AS dug
@@ -231,7 +232,7 @@ def list_documents(
     # Save access clause as conditions.
     conditions = [_ACCESS_CLAUSE]
     # Save “user_id_value” in user times 4 as parameters.
-    parameters: list[Any] = [user["user_id_value"]] * 4
+    parameters: list[Any] = [user["user_id_value"]] * 5
     # Continue here if q and q with surrounding spaces removed.
     if q and q.strip():
         # Save replace using “_”, “\_” on replace using “%”, “\%” on replace using “\”, “\\” on q with surrounding spaces removed as escaped.
@@ -248,8 +249,13 @@ def list_documents(
             # Read matching data from the documents table. The WHERE conditions decide which rows qualify.
             f"""
             SELECT d.document_id, d.title, d.created_at, d.drive_import_owner_id, d.author_user_id,
-                   left(d.body, 240) AS excerpt
+                   owner.identity_subject AS owner_identity, owner.display_name AS owner_name,
+                   left(d.body, 240) AS excerpt,
+                   (SELECT max(dug.expires_at) FROM document_user_grants dug
+                    WHERE dug.document_id = d.document_id AND dug.user_id = %s
+                      AND dug.expires_at > now() AND d.drive_import_owner_id IS NULL) AS access_granted_until
             FROM documents AS d
+            LEFT JOIN users AS owner ON owner.user_id = coalesce(d.author_user_id, d.drive_import_owner_id)
             WHERE {' AND '.join(conditions)}
             ORDER BY d.title, d.document_id
             """,
@@ -273,7 +279,10 @@ def list_documents(
                 # Put “Company Drive import” when “drive_import_owner_id” in row, otherwise “P3 library” in the “source” field.
                 "source": "Company Drive import" if row["drive_import_owner_id"] else "P3 library",
                 # Put “author_user_id” in row as text when “author_user_id” in row, otherwise no value in the “owner_user_id” field.
-                "owner_user_id": str(row["author_user_id"]) if row["author_user_id"] else None,
+                "access_granted_until": row["access_granted_until"],
+                "owner_user_id": str(owner_id) if (owner_id := row["drive_import_owner_id"] or row["author_user_id"]) else None,
+                "owner_identity": row["owner_identity"],
+                "owner_name": row["owner_name"],
                 # Put “drive_import_owner_id” in row equals “user_id_value” in user in the “can_withdraw_import” field.
                 "can_withdraw_import": row["drive_import_owner_id"] == user["user_id_value"],
             }

@@ -26,34 +26,16 @@ def _csrf(client):
     return {"X-CSRF-Token": client.get("/auth/me").json()["csrf_token"]}
 
 
-# Check that assistant ticket requires confirmation and administrator review.
-def test_assistant_ticket_requires_confirmation_and_administrator_review(client, make_user, monkeypatch):
-    # Save make user using “employee” as employee.
+# Existing support-request review remains available through its traditional API.
+def test_legacy_support_request_review_is_preserved(client, make_user):
     employee = make_user("employee")
-    # Save make user using “support” as support.
     support = make_user("support")
-    # Save make user using “administrator” as bob.
     bob = make_user("administrator")
-    # Run setattr using assistant.
-    monkeypatch.setattr(assistant, "get_provider", lambda: None)
-    # Run login using client.
     login(client, employee)
-    # Save “Create a meeting ticket about onboarding on Tuesday at 10.” as prompt.
-    prompt = "Create a meeting ticket about onboarding on Tuesday at 10."
-    # Save post using “/assistant/ask” on client as preview.
-    preview = client.post("/assistant/ask", json={"message": prompt}, headers=_csrf(client))
-    # Expect HTTP 200, which means this request succeeded and can return a response body.
-    assert preview.status_code == 200
-    # Save “ticket_draft” in JSON on preview as draft.
-    draft = preview.json()["ticket_draft"]
-    # Fail this check unless “kind” in draft equals “meeting”.
-    assert draft["kind"] == "meeting"
-    # Fail this check unless “onboarding” appears in “subject” in draft.
-    assert "onboarding" in draft["subject"]
-    # Fail this check unless “items” in JSON on a GET request from client to “/tickets” equals an empty list.
-    assert client.get("/tickets").json()["items"] == []
-
-    # Fail this check unless status code from post using “/tickets/requests” on client equals 403.
+    draft = {
+        "request_id": str(uuid4()), "kind": "meeting", "subject": "Onboarding",
+        "description": "Review the existing support request for onboarding.",
+    }
     assert client.post("/tickets/requests", json=draft).status_code == 403
     # Save post using “/tickets/requests” on client as submitted.
     submitted = client.post("/tickets/requests", json=draft, headers=_csrf(client))

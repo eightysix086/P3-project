@@ -31,12 +31,14 @@ from app.accounts import router as accounts_router
 from app.audit_review import router as audit_review_router
 # Use access requests router from the project’s access requests file.
 from app.access_requests import router as access_requests_router
+from app.action_tickets import router as action_tickets_router
 # Use assistant router from the project’s assistant file.
 from app.assistant import router as assistant_router
 # Use assistant chats router from the project’s assistant chats file.
 from app.assistant_chats import router as assistant_chats_router
 # Use documents router from the project’s documents file.
 from app.documents import router as documents_router
+from app.company_documents import router as company_documents_router
 # Use Google router from the project’s Google file.
 from app.google import router as google_router
 # Use retrieval router from the project’s retrieval file.
@@ -109,8 +111,10 @@ app.include_router(accounts_router)
 app.include_router(audit_review_router)
 # Add the web endpoints from access requests router.
 app.include_router(access_requests_router)
+app.include_router(action_tickets_router)
 # Add the web endpoints from documents router.
 app.include_router(documents_router)
+app.include_router(company_documents_router)
 # Add the web endpoints from Google router.
 app.include_router(google_router)
 # Add the web endpoints from retrieval router.
@@ -129,7 +133,7 @@ async def disable_private_api_caching(request: Request, call_next):
     # Start with an empty value for correlation ID.
     correlation_id = None
     # Continue here if startswith using a group of 9 items on path from URL from request or startswith using “/auth/” on path from URL from request.
-    if request.url.path.startswith(("/retrieval/", "/assistant/", "/google/calendar/events", "/access-requests", "/admin/approvals", "/admin/audit", "/tickets", "/documents", "/google/drive/company-imports")) or request.url.path.startswith("/auth/"):
+    if request.url.path.startswith(("/retrieval/", "/assistant/", "/action-tickets", "/google/calendar/events", "/access-requests", "/admin/approvals", "/admin/audit", "/tickets", "/documents", "/company-documents", "/google/drive/company-imports", "/auth/")):
         # Make a unique ID so log entries for the same request can be linked.
         correlation_id = uuid4()
         # Give the endpoint and audit code access to the request’s tracking ID.
@@ -156,7 +160,7 @@ async def disable_private_api_caching(request: Request, call_next):
             "connect-src 'self'",
         )
     # Continue here if startswith using a group of 8 items on path from URL from request.
-    if request.url.path.startswith(("/auth/", "/tickets", "/admin/", "/documents", "/google/", "/retrieval/", "/assistant/", "/access-requests")):
+    if request.url.path.startswith(("/auth/", "/tickets", "/admin/", "/documents", "/company-documents", "/google/", "/action-tickets", "/retrieval/", "/assistant/", "/access-requests")):
         # Save “no-store” as “Cache-Control” in headers from response.
         response.headers["Cache-Control"] = "no-store"
     # Continue here if correlation ID is different from no value.

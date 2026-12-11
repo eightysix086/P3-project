@@ -543,6 +543,9 @@ h1, h2, h3, p { margin-top: 0; }
 .document-search input { background: #fff; border: 1px solid #cfd9de; border-radius: 5px; color: var(--ink); flex: 1; min-width: 0; padding: 8px 10px; }
 /* For document search input when focused, set border color to #76bbb8, shadow to 0 0 0 3px rgba(8,127,125,.1), focus outline to 0. */
 .document-search input:focus { border-color: #76bbb8; box-shadow: 0 0 0 3px rgba(8,127,125,.1); outline: 0; }
+.document-filters { display: flex; flex-wrap: wrap; gap: 12px 20px; padding: 12px 21px; border-bottom: 1px solid #edf1f3; }
+.document-filters label { display: flex; align-items: center; gap: 7px; color: var(--ink); font-size: 12px; font-weight: 650; }
+.document-filters select { font: inherit; color: var(--ink); background: #fff; border: 1px solid #cfd9de; border-radius: 5px; padding: 6px 9px; }
 /* For document list li, set alignment across the layout, border bottom, layout mode, spacing between items, alignment along the layout along with the other settings shown here. */
 .document-list li { align-items: center; border-bottom: 1px solid #edf1f3; display: flex; gap: 18px; justify-content: space-between; padding: 14px 0; }
 /* For document list li:last-child, set border bottom to 0. */
@@ -776,3 +779,40 @@ h1, h2, h3, p { margin-top: 0; }
 	/* Put the demo cards in three equal grid columns with space between them. The responsive rules later in the file adjust the layout on smaller screens. */
 	.demo-account-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* The meeting card groups the submitted details and keeps the decision controls separate. */
+.calendar-request-section { margin-bottom: 20px; padding: 18px; }
+.calendar-request-list { display: grid; gap: 12px; }
+.calendar-request-card { background: var(--white); border: 1px solid var(--line); border-radius: 12px; margin-top: 8px; padding: 16px; }
+.calendar-request-card > header { align-items: center; border-bottom: 1px solid var(--line); display: flex; gap: 12px; justify-content: space-between; padding-bottom: 12px; }
+.calendar-request-card h3 { font-size: 15px; margin: 0; }
+.calendar-request-status { background: var(--canvas); border-radius: 20px; color: var(--navy-700); font-size: 12px; font-weight: 700; padding: 4px 10px; }
+.calendar-request-status[data-status="pending"] { background: var(--amber-soft); color: #854509; }
+.calendar-request-status[data-status="executed"] { background: var(--green-soft); color: var(--green); }
+.calendar-request-status:is([data-status="declined"], [data-status="failed"]) { background: var(--red-soft); color: var(--red); }
+.calendar-request-card dl { display: grid; gap: 12px 20px; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 14px 0 0; }
+.calendar-request-card dt { color: var(--muted); font-size: 12px; }
+.calendar-request-card dd { font-weight: 600; margin: 2px 0 0; overflow-wrap: anywhere; }
+.calendar-request-actions { border-top: 1px solid var(--line); display: grid; gap: 8px; grid-template-columns: 1fr 1fr; margin-top: 16px; padding-top: 12px; }
+.calendar-request-decline { background: var(--white); border: 1px solid #d99a9a; color: var(--red); }
+.calendar-request-decline:hover { background: var(--red-soft); border-color: var(--red); }
+.calendar-request-card p:empty { display: none; }
+
+/* Keep the screenshot's status header and paired decisions in the portal's palette. */
+.calendar-request-card { white-space: normal; }
+.calendar-request-card dd { white-space: pre-wrap; }
+.calendar-request-status[data-status="granted"] { background: var(--green-soft); color: var(--green); }
+#access-request-document { max-width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--white); }
+
+.request-field-wide { grid-column: span 2; }
+@media (max-width: 700px) {
+    .calendar-request-card dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 400px) {
+    .calendar-request-card dl { grid-template-columns: minmax(0, 1fr); }
+    .request-field-wide { grid-column: auto; }
+}
+
+.action-document-link { display: inline-block; margin-top: 12px; color: var(--teal); font-weight: 650; text-decoration: underline; }
+
+.calendar-request-actions button:disabled { opacity: .48; cursor: not-allowed; }

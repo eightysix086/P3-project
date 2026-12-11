@@ -161,17 +161,14 @@ def test_document_topic_search_uses_authorized_body_terms(client, make_user, mon
     john = make_user("employee")
     # Save “csrf_token” in login using client, author as token.
     token = login(client, author)["csrf_token"]
-    # Save “document_draft” in JSON on ask using client, token, “Create a document called Lab Notes with content: The demo equipment …” as draft.
-    draft = _ask(
-        # Use client in the operation started above.
+    ticket = _ask(
         client, token,
-        # Use “Create a document called Lab Notes with content: The demo equipment …” in the operation started above.
-        "Create a document called Lab Notes with content: The demo equipment code is LIME-516.",
-    # Use “document_draft” in the operation started above.
-    ).json()["document_draft"]
-    # Fail this check unless status code from post using “/documents” on client equals 201.
-    assert client.post("/documents", json=draft, headers={"X-CSRF-Token": token}).status_code == 201
-    # Append a standard unique ID using “document_id” in draft to “created_documents” in db.
+        "Create an internal document called Lab Notes with content: The demo equipment code is LIME-516.",
+    ).json()["action_tickets"][0]
+    draft = ticket["parameters"]
+    approved = client.post(f"/action-tickets/{ticket['ticket_id']}/decision",
+                           json={"decision": "approve"}, headers={"X-CSRF-Token": token})
+    assert approved.json()["status"] == "executed"
     db["created_documents"].append(UUID(draft["document_id"]))
     # Run setattr using assistant.
     monkeypatch.setattr(assistant, "get_provider", Provider)
@@ -201,43 +198,31 @@ def test_authoring_preview_needs_user_confirmation_and_limits_readers(client, ma
     bob = make_user("administrator")
     # Save “csrf_token” in login using client, michael as token.
     token = login(client, michael)["csrf_token"]
-    # Save ask using client, token, “Create a document called P3 Meeting Summary containing a short summa…” as preview.
+    # Save ask using client, token, “Create an internal document called P3 Meeting Summary containing a short summa…” as preview.
     preview = _ask(
         # Use client in the operation started above.
         client, token,
-        # Use “Create a document called P3 Meeting Summary containing a short summa…” in the operation started above.
-        "Create a document called P3 Meeting Summary containing a short summary of our project progress.",
+        # Use “Create an internal document called P3 Meeting Summary containing a short summa…” in the operation started above.
+        "Create an internal document called P3 Meeting Summary containing a short summary of our project progress.",
     )
     # Expect HTTP 200, which means this request succeeded and can return a response body.
     assert preview.status_code == 200
-    # Save “document_draft” in JSON on preview as draft.
-    draft = preview.json()["document_draft"]
-    # Fail this check unless “title” in draft equals “P3 Meeting Summary” and “body” in draft equals empty text.
-    assert draft["title"] == "P3 Meeting Summary" and draft["body"] == ""
-    # Save a standard unique ID using “document_id” in draft as document ID.
+    assert preview.json()["action_tickets"] == []
+    assert "local model is unavailable for drafting" in preview.json()["answer"]
+    ticket = _ask(
+        client, token, "Create an internal document called P3 Meeting Summary with content: The synthetic demo is ready.",
+    ).json()["action_tickets"][0]
+    draft = ticket["parameters"]
     document_id = UUID(draft["document_id"])
-    # Save text combining “/documents/” with document ID as path.
     path = f"/documents/{document_id}"
-    # Fail this check unless status code from a GET request from client to path equals 404.
-    assert client.get(path).status_code == 404
-
-    # Save a record with “X-CSRF-Token” as headers.
+    decide = f"/action-tickets/{ticket['ticket_id']}/decision"
     headers = {"X-CSRF-Token": token}
-    # Fail this check unless status code from post using “/documents” on client equals 422.
-    assert client.post("/documents", json=draft, headers=headers).status_code == 422
-    # Save “The synthetic demo is ready for its Friday review.” as “body” in draft.
-    draft["body"] = "The synthetic demo is ready for its Friday review."
-    # Fail this check unless status code from post using “/documents” on client equals 403.
-    assert client.post("/documents", json=draft).status_code == 403
-    # Save post using “/documents” on client as result.
-    result = client.post("/documents", json=draft, headers=headers)
-    # Expect HTTP 201, the status used when the server saves a new resource.
-    assert result.status_code == 201
-    # Append document ID to “created_documents” in db.
+    assert client.get(path).status_code == 404
+    assert client.post(decide, json={"decision": "approve"}).status_code == 403
+    assert client.post(decide, json={"decision": "approve", "body": "tampered"}, headers=headers).status_code == 422
+    assert client.post(decide, json={"decision": "approve"}, headers=headers).json()["status"] == "executed"
     db["created_documents"].append(document_id)
-    # Fail this check unless JSON on post using “/documents” on client equals JSON on result.
-    assert client.post("/documents", json=draft, headers=headers).json() == result.json()
-    # Fail this check unless “owner_user_id” in JSON on a GET request from client to path equals “user_id” in michael as text.
+    assert client.post(decide, json={"decision": "approve"}, headers=headers).status_code == 409
     assert client.get(path).json()["owner_user_id"] == str(michael["user_id"])
 
     # Run login using client.
@@ -270,9 +255,11 @@ def test_support_case_paraphrase_prepares_ticket_draft(client, make_user):
     result = _ask(client, token, "Open a new IT support case regarding my broken monitor.")
     # Expect HTTP 200, which means this request succeeded and can return a response body.
     assert result.status_code == 200
-    # Fail this check unless “kind” in “ticket_draft” in JSON on result equals “support”.
-    assert result.json()["ticket_draft"]["kind"] == "support"
-    # Fail this check unless “broken monitor” appears in “subject” in “ticket_draft” in JSON on result.
-    assert "broken monitor" in result.json()["ticket_draft"]["subject"]
-    # Fail this check unless “items” in JSON on a GET request from client to “/tickets” equals an empty list.
+    ticket = result.json()["action_tickets"][0]
+    assert ticket["operation_key"] == "support.create"
+    assert "broken monitor" in ticket["parameters"]["subject"]
     assert client.get("/tickets").json()["items"] == []
+    decision = client.post(f"/action-tickets/{ticket['ticket_id']}/decision",
+                           json={"decision": "approve"}, headers={"X-CSRF-Token": token})
+    assert decision.json()["status"] == "executed"
+    assert len(client.get("/tickets").json()["items"]) == 1

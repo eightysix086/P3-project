@@ -20,6 +20,7 @@ ALLOWED_ROLE_KEYS = frozenset(
 
 # Name the permission the server checks for ticket create own.
 TICKET_CREATE_OWN = "ticket.create.own"
+TICKET_CREATE_ASSISTANT = "ticket.create.assistant"
 # Name the permission the server checks for ticket read own.
 TICKET_READ_OWN = "ticket.read.own"
 # Name the permission the server checks for ticket comment own.

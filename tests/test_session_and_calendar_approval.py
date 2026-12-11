@@ -75,9 +75,9 @@ def test_server_side_session_expiry(client, make_user, db):
 # again.
 def test_calendar_requires_owned_unexpired_approval_and_consumes_once(client, make_user, db, monkeypatch):
     # Save make user using “employee” as employee.
-    employee = make_user("employee")
+    employee = make_user("support")
     # Save make user using “employee” as other.
-    other = make_user("employee")
+    other = make_user("support")
     # Start a list named drafts.
     drafts = []
     # Start a list named calls.
