@@ -290,6 +290,20 @@ def access_request_catalogue(user: CurrentUser) -> dict[str, Any]:
     return {"items": rows}
 
 
+def _request_target(connection, user_id: UUID, document_id: UUID):
+    internal = connection.execute(
+        "SELECT 1 FROM documents WHERE document_id = %s AND " + _REQUESTABLE, (document_id,),
+    ).fetchone()
+    return internal, None if internal else company_documents.google_access_target(connection, document_id, user_id)
+
+
+def request_reference_available(user: dict[str, Any], document_id: UUID) -> bool:
+    """Check whether a supplied reference can start a request, without returning document metadata."""
+    require_permission(user, ACCESS_REQUEST_CREATE)
+    with database_session() as connection:
+        return any(_request_target(connection, user["user_id_value"], document_id))
+
+
 def create_access_request_for_user(
     # Receive FastAPI’s request object. It gives the handler access to the browser’s session, incoming
     # headers and the tracking data set by middleware.
@@ -313,11 +327,7 @@ def create_access_request_for_user(
     requester_id = user["user_id_value"]
     google_binding = None
     with database_session() as connection:
-        eligible = connection.execute(
-            "SELECT 1 FROM documents WHERE document_id = %s AND " + _REQUESTABLE,
-            (document_id,),
-        ).fetchone()
-        google_target = None if eligible else company_documents.google_access_target(connection, document_id, requester_id)
+        eligible, google_target = _request_target(connection, requester_id, document_id)
         if google_target:
             google_binding = google.google_connection_binding(requester_id)
         if not eligible and not google_target:

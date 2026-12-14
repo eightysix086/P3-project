@@ -153,13 +153,13 @@ h1, h2, h3, p { margin-top: 0; }
 /* For app shell, set layout mode to flex, minimum height to 100vh. */
 .app-shell { display: flex; min-height: 100vh; }
 /* Build the left workspace navigation as a vertical column. Its fixed flex size gives it a predictable width beside the main area. Sticky positioning keeps it in view as the rest of the page scrolls at larger sizes. */
-.sidebar { background: var(--navy-950); color: #b7c6d1; display: flex; flex: 0 0 244px; flex-direction: column; height: 100vh; min-height: 100vh; padding: 28px 16px 20px; position: sticky; top: 0; }
+.sidebar { background: var(--navy-950); color: #b7c6d1; display: flex; flex: 0 0 244px; flex-direction: column; height: 100vh; height: 100dvh; overflow-y: auto; padding: 28px 16px 20px; position: sticky; top: 0; }
 /* For sidebar brand lockup, set corner rounding to 7px, space inside the edge to 0 10px. */
 .sidebar .brand-lockup { border-radius: 7px; padding: 0 10px; }
 /* For sidebar brand lockup when keyboard focus is visible, set outline color to #63cbc4. */
 .sidebar .brand-lockup:focus-visible { outline-color: #63cbc4; }
 /* For primary nav, set layout mode to grid, spacing between items to 5px, margin top to 58px. */
-.primary-nav { display: grid; gap: 5px; margin-top: 58px; }
+.primary-nav { display: grid; flex: 0 0 auto; gap: 5px; margin-top: clamp(16px, 5vh, 58px); }
 /* For nav link, set alignment across the layout, corner rounding, text color, layout mode, text size along with the other settings shown here. */
 .nav-link { align-items: center; border-radius: 6px; color: #aebdca; display: flex; font-size: 13px; gap: 12px; min-height: 44px; padding: 0 12px; transition: background .18s ease, color .18s ease; }
 /* For nav link when the pointer is over it, set background to #19334a, text color to #fff. */
@@ -232,19 +232,23 @@ h1, h2, h3, p { margin-top: 0; }
 /* For assistant nav group, set minimum width to 0. */
 .assistant-nav-group { min-width: 0; }
 /* For sidebar chats, set space outside the edge to 15px 4px 12px 47px, minimum width to 0. */
-.sidebar-chats { margin: 15px 4px 12px 47px; min-width: 0; }
+.sidebar-chats { display: flex; flex: 1 1 0; flex-direction: column; margin: 14px 4px 12px 12px; min-height: 38px; min-width: 0; }
 /* For sidebar chats heading, set alignment across the layout, layout mode, alignment along the layout, space outside the edge, space inside the edge. */
 .sidebar-chats-heading { align-items: center; display: flex; justify-content: space-between; margin: 0 0 6px; padding: 0 4px; }
 /* For sidebar chats heading h2, set text color, text size, text thickness, letter spacing, space outside the edge along with the other settings shown here. */
 .sidebar-chats-heading h2 { color: #91a6b5; font-size: 10px; font-weight: 700; letter-spacing: .08em; margin: 0; text-transform: uppercase; }
+.sidebar-chats-heading h2 button { background: transparent; border: 0; border-radius: 4px; color: inherit; cursor: pointer; font: inherit; letter-spacing: inherit; padding: 5px 2px; text-transform: inherit; }
+.sidebar-chats-heading h2 button::after { content: " ▾"; }
+.sidebar-chats-heading h2 button[aria-expanded="false"]::after { content: " ▸"; }
 /* For new chat button, set alignment across the layout, background, border, corner rounding, text color along with the other settings shown here. */
 .new-chat-button { align-items: center; background: transparent; border: 0; border-radius: 5px; color: #a8becb; cursor: pointer; display: inline-flex; font-size: 21px; height: 26px; justify-content: center; line-height: 1; width: 26px; }
 /* For new chat button when the pointer is over it, set background to rgba(255,255,255,.1), text color to #fff. */
 .new-chat-button:hover { background: rgba(255,255,255,.1); color: #fff; }
 /* For assistant chat list, set layout mode, direction in which items are laid out, spacing between items, max height, overflow x along with the other settings shown here. */
-.assistant-chat-list { display: flex; flex-direction: column; gap: 2px; max-height: min(42vh, 360px); overflow-x: hidden; overflow-y: auto; }
+.assistant-chat-list { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+.assistant-chat-list[hidden] { display: none; }
 /* For assistant chat row, set alignment across the layout, corner rounding, layout mode, spacing between items, minimum width along with the other settings shown here. */
-.assistant-chat-row { align-items: center; border-radius: 6px; display: flex; gap: 2px; min-width: 0; position: relative; }
+.assistant-chat-row { align-items: center; border-radius: 6px; display: flex; flex-shrink: 0; gap: 2px; min-width: 0; position: relative; }
 /* For assistant chat row when the pointer is over it, assistant chat row when focused-within, set background to rgba(255,255,255,.075). */
 .assistant-chat-row:hover, .assistant-chat-row:focus-within { background: rgba(255,255,255,.075); }
 /* For assistant chat open, set background, border, corner rounding, text color, pointer style along with the other settings shown here. */
@@ -262,7 +266,8 @@ h1, h2, h3, p { margin-top: 0; }
 /* For assistant chat more when the pointer is over it, set background to rgba(255,255,255,.15), text color to #fff. */
 .assistant-chat-more:hover { background: rgba(255,255,255,.15); color: #fff; }
 /* For assistant chat menu, set background, border, corner rounding, shadow, minimum width along with the other settings shown here. */
-.assistant-chat-menu { background: #fff; border: 1px solid var(--line); border-radius: 7px; box-shadow: 0 8px 24px rgba(8,28,44,.2); min-width: 130px; padding: 4px; position: absolute; right: 0; top: 30px; z-index: 20; }
+.assistant-chat-menu { background: #fff; border: 1px solid var(--line); border-radius: 7px; min-width: 82px; padding: 2px; }
+.assistant-chat-actions { align-items: center; display: flex; }
 /* For assistant chat menu[hidden], set layout mode to none. */
 .assistant-chat-menu[hidden] { display: none; }
 /* For assistant chat menu button, set background, border, corner rounding, text color, pointer style along with the other settings shown here. */
@@ -629,6 +634,14 @@ h1, h2, h3, p { margin-top: 0; }
 	*, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }
 /* Apply the rules in this block when the browser is at most 900px wide. Settings here override earlier layout rules for the matching elements so the controls can fit on a narrower screen. */
+/* Reserve room for scrollable history on short laptop windows. */
+@media (min-width: 681px) and (max-height: 660px) {
+    .sidebar { padding-block: 12px; }
+    .primary-nav { gap: 2px; margin-top: 12px; }
+    .nav-link { min-height: 36px; }
+    .sidebar-chats { min-height: 106px; margin-block: 8px; }
+}
+
 @media (max-width: 900px) {
 	/* Build the left workspace navigation as a vertical column. Its fixed flex size gives it a predictable width beside the main area. Sticky positioning keeps it in view as the rest of the page scrolls at larger sizes. */
 	.sidebar { flex-basis: 205px; padding-left: 12px; padding-right: 12px; }
@@ -652,19 +665,20 @@ h1, h2, h3, p { margin-top: 0; }
 	/* For primary nav, set layout mode to grid, spacing between items to 3px, column sizes to repeat(4, minmax(0, 1fr)), space outside the edge to 0. */
 	.primary-nav { display: grid; gap: 3px; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; }
 	/* For assistant nav group, set grid column to 1 / -1. */
-	.assistant-nav-group { grid-column: 1 / -1; }
+	.assistant-nav-group { min-width: 0; }
 	/* For sidebar chats, set space outside the edge to 4px 0 7px. */
-	.sidebar-chats { margin: 4px 0 7px; }
+	.sidebar-chats { display: block; margin: 4px 0 0; min-height: 0; }
 	/* For sidebar chats heading, set space outside the edge to 0 0 3px, space inside the edge to 0 2px. */
 	.sidebar-chats-heading { margin: 0 0 3px; padding: 0 2px; }
 	/* For assistant chat list, set direction in which items are laid out to row, max height to 64px, overflow x to auto, overflow y to hidden. */
 	.assistant-chat-list { flex-direction: row; max-height: 64px; overflow-x: auto; overflow-y: hidden; }
 	/* For assistant chat row, set background to rgba(255,255,255,.08), border to 1px solid rgba(255,255,255,.08), flex to 0 0 180px. */
-	.assistant-chat-row { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.08); flex: 0 0 180px; }
+	.assistant-chat-row { background: #f2f7f7; border: 1px solid var(--line); flex: 0 0 180px; }
+	.assistant-chat-open, .assistant-chat-more, .new-chat-button, .sidebar-chats-heading h2 { color: #3e5869; }
+	.assistant-chat-open:hover, .assistant-chat-open[aria-current="true"], .assistant-chat-more:hover, .new-chat-button:hover { color: var(--navy-900); }
 	/* For assistant chat more, set visibility to 1. */
 	.assistant-chat-more { opacity: 1; }
 	/* For assistant chat menu, set top to 31px. */
-	.assistant-chat-menu { top: 31px; }
 	/* For nav link, set corner rounding, text color, direction in which items are laid out, text size, spacing between items along with the other settings shown here. */
 	.nav-link { border-radius: 6px; color: #627683; flex-direction: column; font-size: 10px; gap: 4px; justify-content: center; min-height: 56px; padding: 5px 3px; }
 	/* For nav link when the pointer is over it, set background to #f2f7f7, text color to the shared ink value. */

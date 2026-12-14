@@ -34,12 +34,16 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 # Use the listed helpers from the project’s audit file.
 from app.audit import AuditOperation, AuditOutcome, AuditReason, AuditTargetType, append_retrieval_event
 # Use create access request for user from the project’s access requests file.
-from app.access_requests import access_request_catalogue, create_access_request_for_user
-from app.action_tickets import authorize_action, prepare_action_ticket
-from app.assistant_company_documents import answer_company_documents, document_intent, named_company_google_files
+from app.access_requests import access_request_catalogue, create_access_request_for_user, request_reference_available
+from app.action_tickets import action_for_revision, authorize_action, chat_revision_candidates, prepare_action_ticket
+from app.assistant_calendar_language import (
+    asks_for_title_change, calendar_command, calendar_fields, calendar_parameters, calendar_reply,
+    proposes_change, replacement_title, revision_request,
+)
+from app.assistant_company_documents import answer_company_documents, document_intent, focused_document_answer, named_company_google_files
 from app.assistant_language import (
     _DRIVE_SCOPE, answer_from_evidence, authoring_intent, collect_document_evidence,
-    generate_draft, wants_company_evidence, wants_overview,
+    draft_has_details, generate_draft, semantic_workflow, wants_company_evidence, wants_overview,
 )
 # Use the listed helpers from the project’s assistant provider file.
 from app.assistant_provider import (
@@ -237,6 +241,11 @@ _CALENDAR_ASK_TIME = "Tell me the date and start and end times for the meeting s
 _CALENDAR_ASK_TITLE = "What would you like to name this meeting? Say “use Meeting” to keep the default title."
 # Save “Review the meeting and confirm to add it to Google Calendar.” as calendar review.
 _CALENDAR_REVIEW = "Review the meeting and confirm to add it to Google Calendar."
+_TICKET_CONFIRMATION = re.compile(
+    r"(?:please\s+)?(?:yes|yeah|yep|sure|ok(?:ay)?|go ahead|do it|"
+    r"(?:approve|confirm|execute|proceed)(?: (?:it|this|the (?:ticket|action)))?)(?:,? please)?[.!?]*",
+    re.I,
+)
 _ACTION_PENDING = "Review the action ticket below, then choose Approve & execute or Decline."
 _CALENDAR_CHANGE = re.compile(
     _REQUEST_PREFIX + r"(?:move|reschedule|change|update|edit|cancel|delete|remove)\b"
@@ -262,7 +271,7 @@ _CALENDAR_CONTINUE = re.compile(
 _CALENDAR_LABEL = re.compile(
     # Use “^(?:call it |name it |(?:the )?(?:meeting )?title(?: is|:)\s*|use (?…” in the operation started above.
     r"^(?:call it |name it |(?:the )?(?:meeting )?title(?: is|:)\s*|use (?:the title )?)?"
-    r"([\w][\w .&'’()/-]{0,119})[.!]?$",
+    r"([\w][\w .&'’()/:–—-]{0,119})[.!]?$",
     # Use ignorecase from re in the operation started above.
     re.IGNORECASE,
 )
@@ -2658,6 +2667,11 @@ def _ticket_draft(message: str) -> dict[str, str] | None:
 def _document_draft(message: str) -> dict[str, str] | None:
     # Save fullmatch using message on document request as match.
     match = _DOCUMENT_REQUEST.fullmatch(message)
+    if match is None and authoring_intent(message) == "document.create":
+        match = re.search(
+            r"\b(?:call it|name it|title it|called|named|titled|under the (?:name|title))\s+(.+)$",
+            message, re.I | re.S,
+        )
     # Continue here if match is no value.
     if match is None:
         # Return no value to the caller.
@@ -2694,18 +2708,19 @@ def _document_draft(message: str) -> dict[str, str] | None:
 def _finish_language_turn(
     request: Request, user: dict[str, Any], message: str, conversation_id: UUID, answer: str,
     *, sources: list[dict[str, Any]] | None = None, google_binding: str | None = None,
-    action_ticket: dict[str, Any] | None = None,
+    action_ticket: dict[str, Any] | None = None, workflow_state: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     visible_sources = [{key: value for key, value in source.items() if key != "connection_binding"}
                        for source in sources or []]
     stored_sources = [
-        {**source, "connection_binding": google_binding}
+        {**source, "connection_binding": source.get("connection_binding") or google_binding}
         if source["type"] == "google_document" else source
         for source in sources or []
     ]
     persist_assistant_turn(
         request, user, conversation_id, message, answer, stored_sources,
         action_ticket_ids=[UUID(action_ticket["ticket_id"])] if action_ticket else [],
+        workflow_state=workflow_state,
     )
     _record_event(request, user, operation="assistant.request", outcome="success", result_count=len(visible_sources))
     return {"conversation_id": str(conversation_id), "answer": answer, "sources": visible_sources,
@@ -2714,6 +2729,178 @@ def _finish_language_turn(
 
 # Connect POST /assistant/ask to the handler below. POST is the HTTP method the client uses here to submit
 # information or request an action.
+def _calendar_language_turn(request, user, payload, conversation_id, previous=None, *,
+                            title="", replaces=None, edit=None, proposal_request=None):
+    if (os.environ.get("ASSISTANT_GOOGLE_CALENDAR_ENABLED", "").strip().lower() != "true"
+            or not google_connection_available(user["user_id_value"])):
+        return _finish_language_turn(request, user, payload.message, conversation_id,
+                                     "Connect Google in Calendar and enable calendar access to schedule a meeting.")
+    authorize_action("calendar.create", user)
+    fields = previous or {}
+    try:
+        local_now = datetime.now(ZoneInfo(fields.get("time_zone", payload.time_zone)))
+        fields = calendar_fields(edit or payload.message, local_now, fields, semantic_title=title)
+        fields["time_zone"] = local_now.tzinfo.key
+        parameters = calendar_parameters(fields, local_now)
+    except (ValueError, ZoneInfoNotFoundError) as error:
+        parameters = None
+        answer = str(error) if str(error).startswith(("Give ", "Use ", "That time ")) else "Give a valid date and time in your local time zone."
+    else:
+        answer = _CALENDAR_ASK_TIME
+        if fields.get("day") and fields.get("start") and not parameters:
+            answer = "How long should the meeting run, or what time should it end?"
+        elif fields.get("start") and not fields.get("day"):
+            answer = "What date should I schedule the meeting for?"
+    state = {"kind": "calendar", "fields": fields}
+    if replaces and parameters and fields == {**previous, "time_zone": local_now.tzinfo.key}:
+        return _finish_language_turn(
+            request, user, payload.message, conversation_id,
+            "The pending meeting still has the same details. Give the new date, time, duration or title to replace it.",
+        )
+    if parameters and previous is not None and not fields.get("title") and not replaces:
+        state["waiting_title"] = True
+        return _finish_language_turn(request, user, payload.message, conversation_id, _CALENDAR_ASK_TITLE, workflow_state=state)
+    if not parameters:
+        if replaces:
+            state["replacing"] = str(replaces[1])
+        return _finish_language_turn(request, user, payload.message, conversation_id, answer, workflow_state=state)
+
+    # Calendar still uses the normal exact-parameter ticket validation and single-use execution path.
+    stable_id = None if replaces else uuid5(conversation_id, json.dumps(parameters, default=str, sort_keys=True))
+    ticket = prepare_action_ticket(request, user, "calendar.create", parameters, proposal_request or payload.message,
+                                   ticket_id=stable_id, replaces=replaces)
+    answer = _ACTION_PENDING if ticket["status"] == "pending" else "This proposal is already on file. The action ticket shows its current status."
+    return _finish_language_turn(request, user, payload.message, conversation_id, answer,
+                                 action_ticket=ticket, workflow_state=state)
+
+
+def _revise_chat_action(request, user, payload, conversation_id, ticket_id, *, edit=None, title=None):
+    row = action_for_revision(user, conversation_id, ticket_id)
+    if row["visible_status"] != "pending":
+        answer = ("Changing an existing event is unsupported in P3. Open Google Calendar to edit it."
+                  if row["operation"] == "calendar.create" and row["visible_status"] in {"approved", "executing", "executed"}
+                  else "That proposal is no longer pending. Start a new request to prepare a separate action.")
+        return _finish_language_turn(request, user, payload.message, conversation_id,
+                                     answer)
+    operation = row["operation"]
+    old = row["parameters"]
+    sources = row["source_refs"]
+    replacement = conversation_id, ticket_id
+    edit = edit or payload.message
+    if title is None and asks_for_title_change(edit):
+        return _finish_language_turn(
+            request, user, payload.message, conversation_id, "What should the new title be?",
+            workflow_state={"kind": "revise_title", "ticket_id": str(ticket_id)},
+        )
+    title = title or replacement_title(edit)
+    if operation == "calendar.create":
+        start, end = datetime.fromisoformat(old["start"]), datetime.fromisoformat(old["end"])
+        original_zone = row["time_zone"]
+        fields = {"title": old["summary"], "day": start.date().isoformat(), "start": start.strftime("%H:%M"),
+                  "end": end.strftime("%H:%M"), "description": old["description"], "attendees": old["attendees"]}
+        if end.date() != start.date():
+            fields["minutes"] = int((end - start).total_seconds() // 60)
+            fields.pop("end")
+        if original_zone:
+            fields["time_zone"] = original_zone
+        # A named proposal can itself contain a date. Remove its reference before reading the change.
+        reference = rf"(?<!\w)(?:{re.escape(old['summary'])}|{ticket_id})(?!\w)"
+        change = re.search(r"\s+to\s+", edit, re.I)
+        boundary = change.start() if change else len(edit)
+        calendar_edit = f"Call it {title}" if title else re.sub(
+            reference, "it", edit[:boundary], count=1, flags=re.I,
+        ) + edit[boundary:]
+        return _calendar_language_turn(request, user, payload, conversation_id, fields, replaces=replacement,
+                                       edit=calendar_edit, proposal_request=edit)
+    if operation not in {"document.create", "google.document.create", "support.create"}:
+        return _finish_language_turn(request, user, payload.message, conversation_id,
+                                     "Prepare a new request to change this action.")
+    authorize_action(operation, user)
+    title_key, body_key = ("subject", "description") if operation == "support.create" else ("title", "body")
+    if title:
+        body = old[body_key]
+    else:
+        title = old[title_key]
+        provider = get_provider()
+        if provider is None:
+            raise HTTPException(503, "The local model is unavailable for revising the draft.")
+        body = generate_draft(provider, edit, operation=operation, title=title, previous_body=old[body_key]).body
+    if (title, body) == (old[title_key], old[body_key]):
+        return _finish_language_turn(
+            request, user, payload.message, conversation_id, "The pending proposal is unchanged. Give the new title or text.",
+        )
+    ticket = prepare_action_ticket(request, user, operation, {title_key: title, body_key: body}, edit,
+                                   source_refs=sources, replaces=replacement)
+    return _finish_language_turn(request, user, payload.message, conversation_id, _ACTION_PENDING,
+                                 sources=sources, action_ticket=ticket)
+
+
+def _proposal_title(row: dict) -> str:
+    parameters = row["parameters"]
+    return parameters.get("summary") or parameters.get("title") or parameters["subject"]
+
+
+def _revise_pending_proposal(request, user, payload, conversation_id, workflow, *, require_reference=False):
+    message = payload.message.strip()
+
+    def revise(ticket_id, **kwargs):
+        return _revise_chat_action(request, user, payload, conversation_id, ticket_id, **kwargs)
+
+    if workflow.get("kind") == "revise_title":
+        title = replacement_title(message)
+        if not title and not (revision_request(message) or calendar_command(message) or authoring_intent(message)
+                              or _is_small_talk(message)):
+            title = _calendar_title_reply(message)
+        if title:
+            return revise(UUID(workflow["ticket_id"]), title=title)
+        if not revision_request(message):
+            return None
+
+    rows = chat_revision_candidates(user, conversation_id)
+    if workflow.get("kind") == "choose_revision":
+        selection = re.fullmatch(r"(?:option |number |ticket )?(\d{1,2})[.?! ]*", message, re.I)
+        choices = workflow["choices"]
+        if selection and 1 <= int(selection[1]) <= len(choices):
+            return revise(UUID(choices[int(selection[1]) - 1]), edit=workflow["edit"])
+        title = message.strip(" .?!\"'").casefold()
+        named = [row for row in rows if str(row["ticket_id"]) in choices and _proposal_title(row).casefold() == title]
+        if len(named) == 1:
+            return revise(named[0]["ticket_id"], edit=workflow["edit"])
+        if not revision_request(message):
+            return None
+
+    # Filter by proposal reference or kind before deciding whether a change is ambiguous.
+    proposed_title = replacement_title(message)
+    target = message.rsplit(proposed_title, 1)[0] if proposed_title else message
+    explicit = [row for row in rows if str(row["ticket_id"]) in target
+                or re.search(rf"(?<!\w){re.escape(_proposal_title(row))}(?!\w)", target, re.I)]
+    if explicit:
+        rows = explicit
+    elif require_reference:
+        return None
+    elif re.search(r"\b(?:meeting|calendar|event|appointment|start time|end time|time|duration|dates?)\b", target, re.I):
+        rows = [row for row in rows if row["operation"] == "calendar.create"]
+    elif re.search(r"\b(?:documents?|docs?|reports?|recommendations?)\b", target, re.I):
+        rows = [row for row in rows if row["operation"] in {"document.create", "google.document.create"}]
+    elif re.search(r"\bsupport (?:request|ticket)\b|\bsubject\b", target, re.I):
+        rows = [row for row in rows if row["operation"] == "support.create"]
+    pending = [row for row in rows if row["visible_status"] == "pending"]
+    if len(pending) > 1:
+        shown = pending[:10]
+        options = [f"{i}. {_proposal_title(row)} (ticket {str(row['ticket_id'])[:8].upper()})"
+                   for i, row in enumerate(shown, 1)]
+        return _finish_language_turn(
+            request, user, payload.message, conversation_id,
+            "Which pending proposal should I change? Reply with its number or exact title.\n" + "\n".join(options),
+            workflow_state={"kind": "choose_revision", "choices": [str(row["ticket_id"]) for row in shown], "edit": message},
+        )
+    if pending:
+        return revise(pending[0]["ticket_id"])
+    if rows:
+        return revise(rows[0]["ticket_id"])
+    return None
+
+
 @router.post("/ask")
 # This is the HTTP entry point for sending a chat message. Check the browser token and per-user limit
 # first. If the message matches a direct ticket or document flow, the server can return a list or a preview
@@ -2816,15 +3003,62 @@ def ask_assistant(
         _REQUEST_PREFIX + r"(?:update|edit|modify|delete|remove|close|assign)\b"
         r".*?\b(?:documents?|files?|tickets?|support records?)\b", payload.message, re.I,
     )
-    if _CALENDAR_CHANGE.match(payload.message) or unsupported_write:
-        conversation_id, _ = load_conversation_context(request, user, payload.conversation_id)
-        answer = (
-            "P3 can prepare new meetings. To edit or cancel an existing meeting, open Google Calendar."
-            if not unsupported_write else "The assistant does not support this change. Use the relevant Company X page."
+    chat = None
+
+    def context():
+        nonlocal chat
+        if chat is None:
+            chat = load_conversation_context(request, user, payload.conversation_id)
+        return chat
+
+    message = payload.message.strip()
+    history = context()[1] if payload.conversation_id else []
+    latest = history[-1] if history and history[-1]["role"] == "assistant" else {}
+    workflow = latest.get("workflow", {})
+    revision = revision_request(message)
+    explicit_calendar = calendar_command(message)
+    draft_operation = authoring_intent(message)
+    recognized_access = bool(_EXPLICIT_ACCESS_INTENT.search(message))
+    # Short replies to an action card must stay out of document retrieval and tool selection.
+    has_card = latest.get("action_ticket_ids") or workflow.get("review_card")
+    if has_card and (_TICKET_CONFIRMATION.fullmatch(message) or _CALENDAR_CONTINUE.fullmatch(message)):
+        return _finish_language_turn(
+            request, user, message, context()[0],
+            "Chat replies cannot approve actions. Check the ticket above or open Tickets. "
+            "If it is pending, choose Approve & execute or Decline.",
+            workflow_state={**workflow, "review_card": True},
         )
-        persist_assistant_turn(request, user, conversation_id, payload.message, answer, [])
-        _record_event(request, user, operation="assistant.request", outcome="success", result_count=0)
-        return {"conversation_id": str(conversation_id), "answer": answer, "sources": [], "result_count": 0}
+    calendar_followup = has_card and workflow.get("kind") == "calendar" and calendar_reply(message)
+    if history and (revision or proposes_change(message) or workflow.get("kind") in {"choose_revision", "revise_title"}
+                    or calendar_followup):
+        edited = _revise_pending_proposal(
+            request, user, payload, context()[0], workflow, require_reference=not (revision or calendar_followup),
+        )
+        if edited is not None:
+            return edited
+    if _CALENDAR_CHANGE.match(message) or unsupported_write:
+        answer = ("The assistant does not support this change. Use the relevant Company X page." if unsupported_write
+                  else "P3 can prepare new meetings. To edit or cancel an existing meeting, open Google Calendar.")
+        return _finish_language_turn(request, user, payload.message, context()[0], answer)
+
+    semantic = None if explicit_calendar or draft_operation or recognized_access else semantic_workflow(message, get_provider)
+
+    if explicit_calendar or (semantic and semantic.operation == "calendar.create"):
+        return _calendar_language_turn(request, user, payload, context()[0], title=semantic.title if semantic else "")
+    if workflow.get("waiting_title") and not calendar_reply(message) and not _is_small_talk(message) and (label := _calendar_title_reply(message)):
+        return _calendar_language_turn(request, user, payload, context()[0], {**workflow["fields"], "title": label})
+    if workflow.get("kind") == "calendar" and calendar_reply(message):
+        if workflow.get("replacing"):
+            return _revise_chat_action(request, user, payload, context()[0], UUID(workflow["replacing"]))
+        return _calendar_language_turn(request, user, payload, context()[0], workflow.get("fields", {}))
+    if latest.get("content") == _CALENDAR_ASK_TIME and len(history) >= 2 and calendar_reply(message):
+        original = history[-2]["content"]
+        if calendar_command(original):
+            try:
+                prior = calendar_fields(original, datetime.now(ZoneInfo(payload.time_zone)))
+            except (ValueError, ZoneInfoNotFoundError):
+                prior = {}
+            return _calendar_language_turn(request, user, payload, context()[0], prior)
 
     if _OPEN_TICKET_LIST.fullmatch(payload.message):
         # Save load conversation context using request, user, conversation ID from payload as conversation ID and history.
@@ -2859,38 +3093,58 @@ def ask_assistant(
         r"^(?:could i get|can i get|could you grant|can you grant|i need)\s+(?:read\s+)?access\s+to\b",
         payload.message, re.I,
     )
-    if named_access_intent and not _RESOURCE_UUID.search(payload.message):
-        request_text = " " + " ".join(re.findall(r"\w+", payload.message.casefold())) + " "
+    access_reply = workflow.get("kind") == "access" and not re.match(
+        r"^(?:show|summari[sz]e|compare|list|what|tell|create|make|write|book)\b", message, re.I,
+    )
+    reason_match = re.search(r"\b(?:because|reason:|so that)\s+(.+)$", message, re.I | re.S)
+    reference = _RESOURCE_UUID.search(message)
+    reference_id = UUID(reference[0]) if reference else None
+    known_reference = named_access_intent and reference_id and request_reference_available(user, reference_id)
+    if (named_access_intent and (not reference or reason_match or known_reference)) or access_reply:
+        request_text = " " + " ".join(re.findall(r"\w+", message.casefold())) + " "
         matches = []
         for item in access_request_catalogue(user)["items"]:
             names = (item["title"], item["title"].removeprefix("Synthetic Demo: "))
             if any(f" {' '.join(re.findall(r'\w+', name.casefold()))} " in request_text for name in names):
                 matches.append(item)
-        reason_match = re.search(r"\b(?:because|reason:|so that)\s+(.+)$", payload.message, re.I | re.S)
-        reason = reason_match[1].strip() if reason_match else ""
-        if len(matches) == 1 and 10 <= len(reason) <= 1000:
-            action_request = create_access_request_for_user(request, user, matches[0]["document_id"], reason)
+        target = reference_id or (matches[0]["document_id"] if len(matches) == 1 else None)
+        old_target = workflow.get("document_id") if access_reply and not named_access_intent else None
+        reason = reason_match[1].strip() if reason_match else (workflow.get("reason", "") if access_reply else "")
+        if not target and not matches and old_target:
+            target = UUID(old_target)
+            if not reason:
+                reason = message
+        if target and 10 <= len(reason) <= 1000:
+            action_request = create_access_request_for_user(request, user, target, reason)
             answer = "Your document access request is pending human review."
+            state = None
         else:
             action_request = None
-            answer = "Name one document from the Access requests catalogue and explain why you need read access."
-        conversation_id, _ = load_conversation_context(request, user, payload.conversation_id)
-        result = _finish_language_turn(request, user, payload.message, conversation_id, answer)
+            answer = ("Why do you need temporary read access to that document?" if target else
+                      "Name a document from Access requests or enter a reference supplied by its owner.")
+            state = {"kind": "access", "document_id": str(target) if target else None, "reason": reason[:1000]}
+        result = _finish_language_turn(request, user, payload.message, context()[0], answer, workflow_state=state)
         if action_request:
             result["action_requests"] = [action_request]
         return result
 
     # Deterministic parsing preserves explicitly supplied text. For an
     # authoring brief the local model supplies prose, never executable tools.
-    document_draft = _document_draft(payload.message)
-    ticket_draft = _ticket_draft(payload.message)
-    operation = "document.create" if document_draft else (
-        "support.create" if ticket_draft else authoring_intent(payload.message)
+    author_reply = workflow.get("kind") == "author" and not (draft_operation or semantic) and not re.match(
+        r"^(?:summari[sz]e|read|compare|list|show|what|tell me|open|find|search|request access)\b", message, re.I,
     )
+    draft_request = f"{workflow['brief']}\nDetails from the requester: {message}" if author_reply else message
+    document_draft = _document_draft(message)
+    ticket_draft = _ticket_draft(message)
+    operation = "document.create" if document_draft else (
+        "support.create" if ticket_draft else (draft_operation or (semantic.operation if semantic else None))
+    )
+    if author_reply:
+        operation = workflow["operation"]
     if operation:
         is_document = operation == "document.create"
         if is_document:
-            brief = _DOCUMENT_CONTENT.split(payload.message, maxsplit=1)[0]
+            brief = _DOCUMENT_CONTENT.split(workflow["brief"] if author_reply else message, maxsplit=1)[0]
             internal_target = re.match(
                 _REQUEST_PREFIX + r"(?:create|draft|write(?: and save)?|make|prepare|save)\s+"
                 r"(?:me\s+)?(?:an?\s+)?internal (?:company x )?(?:document|doc|report)\b",
@@ -2899,9 +3153,9 @@ def ask_assistant(
             if not internal_target:
                 operation = "google.document.create"
         authorize_action(operation, user)
-        conversation_id, _ = load_conversation_context(request, user, payload.conversation_id)
+        conversation_id, _ = context()
         if operation == "google.document.create":
-            if re.search(r"\b(?:shared drive|(?:inside|in|under|to) (?:a |the |my )?folder)\b", payload.message, re.I):
+            if re.search(r"\b(?:shared drive|(?:inside|in|under|to) (?:a |the |my )?folder)\b", draft_request, re.I):
                 return _finish_language_turn(
                     request, user, payload.message, conversation_id,
                     "P3 can create documents in your connected My Drive root. It does not create documents in other folders or shared drives.",
@@ -2911,17 +3165,30 @@ def ask_assistant(
                     request, user, payload.message, conversation_id,
                     "Connect your Google account on the Documents page before preparing a Google Doc.",
                 )
+        title = document_draft["title"] if document_draft else (semantic.title or None if semantic else None)
+        if author_reply:
+            title = replacement_title(message) or workflow.get("title")
+        has_body = bool(is_document and document_draft and document_draft["body"])
+        has_details = (has_body or draft_has_details(message, is_document=is_document)
+                       or (not is_document and ticket_draft and ticket_draft["subject"] != "Support request")
+                       or (author_reply and not replacement_title(message)))
+        if not has_details:
+            state = {"kind": "author", "operation": "document.create" if is_document else "support.create",
+                     "brief": (workflow["brief"] if author_reply else message).encode()[:2400].decode(errors="ignore"),
+                     "title": title}
+            question = "What should the document cover?" if is_document else "What problem should the support ticket describe?"
+            return _finish_language_turn(request, user, payload.message, conversation_id, question, workflow_state=state)
         evidence = None
         if is_document and document_draft and document_draft["body"]:
             parameters = {"title": document_draft["title"], "body": document_draft["body"]}
         else:
-            if is_document and wants_company_evidence(payload.message):
-                if _DRIVE_SCOPE.search(payload.message):
-                    return _finish_language_turn(
-                        request, user, payload.message, conversation_id,
-                        "I can summarize selected Google Docs in chat. Document drafts based on sources currently use authorized internal documents.",
-                    )
-                evidence = collect_document_evidence(request, user, include_google=False)
+            if is_document and wants_company_evidence(draft_request):
+                # The designated CEO's draft has no automatic Google share. Other drafts use
+                # authorized internal sources so they do not carry a private Drive excerpt to a new recipient.
+                evidence = collect_document_evidence(
+                    request, user, include_google=False,
+                    include_registered_google=user.get("identity_subject") == "administrator.demo",
+                )
                 if not evidence.items:
                     return _finish_language_turn(
                         request, user, payload.message, conversation_id,
@@ -2943,8 +3210,7 @@ def ask_assistant(
             else:
                 try:
                     generated = generate_draft(
-                        drafting_provider, payload.message, operation=operation,
-                        title=document_draft["title"] if document_draft else None, evidence=evidence,
+                        drafting_provider, draft_request, operation=operation, title=title, evidence=evidence,
                     )
                 except HTTPException:
                     _record_event(request, user, operation="assistant.request", outcome="error",
@@ -2952,7 +3218,7 @@ def ask_assistant(
                     raise
                 if is_document:
                     parameters = {
-                        "title": document_draft["title"] if document_draft else generated.title,
+                        "title": title or generated.title,
                         "body": generated.body,
                     }
                     if evidence:
@@ -2983,18 +3249,20 @@ def ask_assistant(
             request, user, payload.message, conversation_id, answer, sources=sources, action_ticket=ticket,
         )
 
-    owner_intent = document_intent(payload.message.strip())
-    if not owner_intent and (named_ids := named_company_google_files(user, payload.message)):
+    owner_intent = document_intent(message)
+    focused = None if owner_intent else focused_document_answer(request, user, message, history, get_provider)
+    if not owner_intent and focused is None and (named_ids := named_company_google_files(user, payload.message)):
         owner_intent = ("named", named_ids)
     if owner_intent:
-        conversation_id, history = load_conversation_context(request, user, payload.conversation_id)
-        answer, sources = answer_company_documents(request, user, payload.message, history, get_provider, owner_intent)
+        focused = answer_company_documents(request, user, payload.message, context()[1], get_provider, owner_intent)
+    if focused is not None:
+        answer, sources = focused
         from app.assistant_chats import _safe_message_sources
 
         with database_session() as connection:
             if not _safe_message_sources(connection, user, sources):
                 raise HTTPException(409, "Access changed while reading those documents. Ask again.")
-        return _finish_language_turn(request, user, payload.message, conversation_id, answer, sources=sources)
+        return _finish_language_turn(request, user, payload.message, context()[0], answer, sources=sources)
 
     if wants_overview(payload.message):
         google_only = bool(_DRIVE_SCOPE.search(payload.message))

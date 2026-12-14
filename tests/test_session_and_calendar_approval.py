@@ -110,7 +110,7 @@ def test_calendar_requires_owned_unexpired_approval_and_consumes_once(client, ma
     # Save now using utc from timezone on datetime plus timedelta using days set to 1 as start.
     start = datetime.now(timezone.utc) + timedelta(days=1)
     # Repeat these steps for each title in “Approved meeting” and “Expired meeting”.
-    for title in ("Approved meeting", "Expired meeting"):
+    for title in ("Approved meeting", "Expired meeting", "Cancelled draft"):
         # Append a record with “draft_id”, “summary”, “description”, “start” and more fields to drafts.
         drafts.append({
             # Put a random unique ID as text in the “draft_id” field.
@@ -135,6 +135,10 @@ def test_calendar_requires_owned_unexpired_approval_and_consumes_once(client, ma
     # Save a record with “X-CSRF-Token” as headers.
     headers = {"X-CSRF-Token": token}
     # Fail this check unless status code from post using execute on client equals 409.
+    cancelled_id = drafts[2]["draft_id"]
+    assert client.post(f"{execute}/{cancelled_id}/cancel", headers=headers).status_code == 204
+    assert client.post(f"{execute}/{cancelled_id}/approve", headers=headers).status_code == 409
+    assert client.post(execute, json={"draft_id": cancelled_id}, headers=headers).status_code == 409
     assert client.post(execute, json=reference, headers=headers).status_code == 409
     # Fail this check unless status code from post using approve on client equals 200.
     assert client.post(approve, headers=headers).status_code == 200

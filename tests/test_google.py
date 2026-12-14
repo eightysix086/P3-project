@@ -660,3 +660,42 @@ def test_switch_to_new_google_identity_hides_earlier_selections(client, make_use
     assert client.get("/google/drive/files/original-doc").status_code == 404
     # Check assert called once with using userinfo endpoint from Google, “new-access-fixture” on userinfo.
     userinfo.assert_called_once_with(google.USERINFO_ENDPOINT, "new-access-fixture")
+
+
+def test_private_drive_selection_removal_and_disconnect(client, make_user, monkeypatch):
+    employee = make_user("employee")
+    headers = {"X-CSRF-Token": login(client, employee)["csrf_token"]}
+    google._save_tokens(employee["user_id"], "selection-demo", None, {
+        "scope": google.DRIVE_SCOPE, "verified_google_subject": "selection-demo",
+        "refresh_token": "fixture-refresh",
+    })
+    file = {"id": "selection-check", "name": "Practice review", "mimeType": google.DOCS_MIME_TYPE}
+
+    def metadata(url, token):
+        assert token == "fixture-read"
+        if "/files?" in url:
+            assert "Practice" in parse_qs(urlsplit(url).query)["q"][0]
+            return {"files": [file]}
+        assert urlsplit(url).path.endswith("/files/selection-check")
+        return file
+
+    revoked = Mock(return_value=True)
+    monkeypatch.setattr(google, "_revoke_refresh_token", revoked)
+    monkeypatch.setattr(google, "_fresh_access_token", lambda *_args, **_kwargs: ("fixture-read", 60))
+    monkeypatch.setattr(google, "_google_json", metadata)
+    assert client.post("/google/picker-token", headers=headers).status_code == 503
+    available = client.get("/google/drive/available-files?q=Practice").json()["items"]
+    assert [item["file_id"] for item in available] == [file["id"]]
+    path = "/google/drive/files"
+    for _ in range(2):
+        assert client.post(path, headers=headers, json={"file_id": file["id"]}).status_code == 201
+    assert len(client.get(path).json()["items"]) == 1
+    assert client.delete(f"{path}/{file['id']}", headers=headers).status_code == 204
+    assert client.get(path).json()["items"] == []
+    assert client.post(path, headers=headers, json={"file_id": file["id"]}).status_code == 201
+    assert client.post("/google/disconnect", headers=headers).json() == {
+        "disconnected": True, "google_access_revoked": True,
+    }
+    revoked.assert_called_once_with("fixture-refresh")
+    assert google._connection(employee["user_id"]) is None
+    assert client.get(path).json()["items"] == []

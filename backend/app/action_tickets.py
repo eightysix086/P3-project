@@ -142,10 +142,55 @@ def _audit(connection, request, user_id, ticket_id, operation, outcome, reason=N
     )
 
 
+def _chat_action(connection, user_id: UUID, conversation_id: UUID, ticket_id: UUID, *, lock=False):
+    # Knowing a ticket ID is not enough. Revisions must belong to this signed-in user's chat.
+    return connection.execute(
+        _SELECT + """ AND a.ticket_id = %s AND EXISTS (
+            SELECT 1 FROM assistant_conversations AS c JOIN assistant_messages AS m USING (conversation_id)
+            WHERE c.conversation_id = %s AND c.owner_user_id = a.owner_user_id AND a.ticket_id = ANY(m.action_ticket_ids)
+        )""" + (" FOR UPDATE OF a" if lock else ""), (user_id, ticket_id, conversation_id),
+    ).fetchone()
+
+
+def chat_revision_candidates(user: dict[str, Any], conversation_id: UUID) -> list[dict[str, Any]]:
+    from app.assistant_chats import _safe_message_sources
+
+    # Look beyond the bounded model history. A proposal remains in this chat until its own deadline.
+    with database_session() as connection:
+        rows = connection.execute(
+            _SELECT + """ AND a.operation <> 'google.document.share' AND EXISTS (
+                SELECT 1 FROM assistant_conversations AS c JOIN assistant_messages AS m USING (conversation_id)
+                WHERE c.conversation_id = %s AND c.owner_user_id = a.owner_user_id AND a.ticket_id = ANY(m.action_ticket_ids)
+            ) ORDER BY a.created_at DESC, a.ticket_id""",
+            (user["user_id_value"], conversation_id),
+        ).fetchall()
+        return [row for row in rows if row["visible_status"] != "superseded"
+                and _safe_message_sources(connection, user, row["source_refs"])]
+
+
+def action_for_revision(user: dict[str, Any], conversation_id: UUID, ticket_id: UUID):
+    from app.assistant_chats import _safe_message_sources
+
+    with database_session() as connection:
+        row = _chat_action(connection, user["user_id_value"], conversation_id, ticket_id)
+        if not row or not _safe_message_sources(connection, user, row["source_refs"]):
+            raise HTTPException(409, "The original proposal or its sources are no longer available.")
+        if row["operation"] == "calendar.create":
+            proposal = connection.execute(
+                """SELECT workflow_state #>> '{fields,time_zone}' AS time_zone
+                   FROM assistant_messages WHERE conversation_id = %s AND %s = ANY(action_ticket_ids)
+                   ORDER BY sequence_number DESC LIMIT 1""",
+                (conversation_id, ticket_id),
+            ).fetchone()
+            row["time_zone"] = proposal["time_zone"] if proposal else None
+    return row
+
+
 def prepare_action_ticket(
     request: Request, user: dict[str, Any], operation: Action, parameters: dict[str, Any],
     original_request: str, *, ticket_id: UUID | None = None,
     source_refs: list[dict[str, Any]] | None = None,
+    replaces: tuple[UUID, UUID] | None = None,
 ) -> dict[str, Any]:
     owner_id = user["user_id_value"]
     ticket_id = ticket_id or uuid4()
@@ -177,6 +222,22 @@ def prepare_action_ticket(
         drive_access = google._has_granted_scope(owner_id, linked, google.DRIVE_FILE_SCOPE)
     exact = payload.model_dump(mode="json", exclude_none=operation in _GOOGLE_DOCUMENT_ACTIONS)
     with database_session() as connection:
+        if replaces:
+            from app.assistant_chats import _safe_message_sources
+
+            conversation_id, previous_id = replaces
+            previous = _chat_action(connection, owner_id, conversation_id, previous_id, lock=True)
+            if (not previous or previous["visible_status"] != "pending" or previous["operation"] != operation
+                    or previous["google_subject"] != subject or previous["source_refs"] != (source_refs or [])
+                    or previous["parameters"].get("company_reader") != exact.get("company_reader")
+                    or not _safe_message_sources(connection, user, previous["source_refs"])):
+                raise HTTPException(409, "The earlier proposal is no longer pending or its access changed.")
+            connection.execute(
+                """UPDATE assistant_action_tickets SET status = 'superseded', decided_at = now(), result = %s
+                   WHERE ticket_id = %s""",
+                (Jsonb({"message": "Replaced by a newer proposal in this chat."}), previous_id),
+            )
+            _audit(connection, request, owner_id, previous_id, "action_ticket.supersede", "success")
         inserted = connection.execute(
             """INSERT INTO assistant_action_tickets
                    (ticket_id, owner_user_id, requester_roles, original_request, operation,
@@ -191,7 +252,10 @@ def prepare_action_ticket(
             raise HTTPException(409, "This ticket belongs to a different proposal. Start a new chat.")
         if inserted:
             _audit(connection, request, owner_id, ticket_id, "action_ticket.prepare", "success")
-        return _view(saved, drive_access)
+        view = _view(saved, drive_access)
+        if replaces:
+            view["supersedes"] = str(previous_id)
+        return view
 
 
 @router.get("")

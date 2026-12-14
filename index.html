@@ -13,9 +13,9 @@
 	<!-- Set the text shown in the browser tab “Company X Secure Support”. -->
 	<title>Company X Secure Support</title>
 	<!-- Load the stylesheet that controls the portal’s appearance. -->
-	<link rel="stylesheet" href="/assets/style.css?v=company-document-owners">
+	<link rel="stylesheet" href="/assets/style.css?v=short-sidebar-20261213">
 	<!-- Download app.js and run it after the browser has read the page markup. The JavaScript can then find the forms and buttons by their IDs and connect them to their actions. -->
-	<script src="/assets/app.js?v=google-temporary-access" defer></script>
+	<script src="/assets/app.js?v=login-20261213" defer></script>
 </head>
 <!-- Start the content people can see or interact with. -->
 <body>
@@ -126,13 +126,6 @@
 						<!-- Mark up the inline text or icon “Assistant”. -->
 						<span>Assistant</span>
 					</a>
-					<!-- Group the controls and text for sidebar chats. -->
-					<section class="sidebar-chats" aria-labelledby="sidebar-chats-title">
-						<!-- Group the elements for sidebar chats heading. -->
-						<div class="sidebar-chats-heading"><h2 id="sidebar-chats-title">Chats</h2><button class="new-chat-button" id="new-assistant-chat" type="button" aria-label="New chat" title="New chat">+</button></div>
-						<!-- Group the elements for assistant chat list. -->
-						<div class="assistant-chat-list" id="assistant-chat-list" role="list"></div>
-					</section>
 				</div>
 				<!-- Point to a view in this document with a # address. JavaScript updates the active link and shows the matching view without loading a new HTML page. -->
 				<a class="nav-link" href="#tickets" data-page-link="tickets">
@@ -161,6 +154,14 @@
 				<!-- Give this navigation link a required permission. JavaScript uses that value to decide whether to show the link. The server independently checks requests made to the destination. -->
 				<a class="nav-link" href="#audit" data-page-link="audit" data-permission-link="audit.read" hidden><span>Security audit</span></a>
 			</nav>
+			<!-- The chat list uses the remaining sidebar space and scrolls independently of the primary links. -->
+			<section class="sidebar-chats" aria-labelledby="sidebar-chats-title">
+				<div class="sidebar-chats-heading">
+					<h2 id="sidebar-chats-title"><button id="toggle-assistant-chats" type="button" aria-expanded="true" aria-controls="assistant-chat-list">Chat history</button></h2>
+					<button class="new-chat-button" id="new-assistant-chat" type="button" aria-label="New chat" title="New chat">+</button>
+				</div>
+				<div class="assistant-chat-list" id="assistant-chat-list" role="list" aria-label="Saved conversations"></div>
+			</section>
 
 			<!-- Group the elements for sidebar footer. -->
 			<div class="sidebar-footer">

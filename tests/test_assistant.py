@@ -1043,97 +1043,44 @@ def test_provider_timeout_is_safe_and_audited(client, make_user, monkeypatch, db
     assert event["reason_code"] == "provider_error"
 
 
-# Check that access request tool is conditional and only creates pending request.
-def test_access_request_tool_is_conditional_and_only_creates_pending_request(
-    # Accept client.
-    client, make_user, db, monkeypatch
-):
-    # Save make user using “employee” as employee.
+def test_access_reference_requires_the_requesters_reason_before_creating_pending_request(client, make_user, db, monkeypatch):
     employee = make_user("employee")
-    # Save login using client, employee as CSRF.
     csrf = _login(client, employee)
-    # Save “document_id” in one result row from the result of running “SELECT document_id FROM documents WHERE slug = 'synthetic-leadership…” as document ID.
     document_id = db["connection"].execute(
-        # Read matching data from the documents table. The WHERE conditions decide which rows qualify.
         "SELECT document_id FROM documents WHERE slug = 'synthetic-leadership-brief'"
-    # Use “document_id” in the operation started above.
     ).fetchone()["document_id"]
-    # Save tool call using “request_temporary_document_access”, a record with “document_id”, “justification”, “proposal-1” as call and item.
-    call, item = _tool_call(
-        # Use “request_temporary_document_access” in the operation started above.
-        "request_temporary_document_access",
-        # Use a record with “document_id”, “justification” in the operation started above.
-        {"document_id": str(document_id), "justification": "Required for my synthetic project exercise."},
-        # Use “proposal-1” in the operation started above.
-        "proposal-1",
-    )
-    # Save mock provider using provider response using empty text, call, item and provider response using “Request submitted.”, an empty list, a record with “type”, “role” as provider.
-    provider = MockProvider(
-        # Use provider response using empty text, call, item and provider response using “Request submitted.”, an empty list, a record with “type”, “role” in the operation started above.
-        [
-            # Use provider response using empty text, call, item in the operation started above.
-            ProviderResponse("", [call], [item]),
-            # Use provider response using “Request submitted.”, an empty list, a record with “type”, “role” in the operation started above.
-            ProviderResponse("Request submitted.", [], [{"type": "message", "role": "assistant"}]),
-        ]
-    )
-    # Run install mock using monkeypatch.
+    provider = MockProvider([])
     _install_mock(monkeypatch, provider)
 
-    # Save post using “/assistant/ask” on client as response.
+    # A user-supplied reference identifies a target. It gives the model no authority to invent the reason.
     response = client.post(
-        # Use “/assistant/ask” in the operation started above.
-        "/assistant/ask",
-        # Give this call a record with “message” for JSON.
-        json={"message": f"Please request temporary access for document {document_id}."},
-        # Give this call a record with “X-CSRF-Token” for headers.
+        "/assistant/ask", json={"message": f"Please request temporary access for document {document_id}."},
         headers={"X-CSRF-Token": csrf},
     )
-
-    # Expect HTTP 200, which means this request succeeded and can return a response body.
-    assert response.status_code == 200
-    # Fail this check unless the length of “tools” in item at position 0 in requests from provider (counting from zero) equals 5.
-    assert len(provider.requests[0]["tools"]) == 5
-    # Save “action_requests” in JSON on response as action requests.
-    action_requests = response.json()["action_requests"]
-    # Fail this check unless the length of action requests equals 1.
-    assert len(action_requests) == 1
-    # Save “request_id” in item at position 0 in action requests (counting from zero) as request ID.
-    request_id = action_requests[0]["request_id"]
-    # Fail this check unless “status” in item at position 0 in action requests (counting from zero) equals “pending”.
-    assert action_requests[0]["status"] == "pending"
-    # Save one result row from the result of running “SELECT status FROM access_requests WHERE request_id = %s” with request ID as request row.
-    request_row = db["connection"].execute(
-        # Use “SELECT status FROM access_requests WHERE request_id = %s” in the operation started above.
-        "SELECT status FROM access_requests WHERE request_id = %s", (request_id,)
-    ).fetchone()
-    # Fail this check unless “status” in request row equals “pending”.
-    assert request_row["status"] == "pending"
-    # Fail this check unless the opposite of one result row from the result of running “SELECT 1 FROM document_user_grants WHERE source_request_id = %s” with request ID.
+    assert response.status_code == 200 and "Why" in response.json()["answer"]
+    assert not response.json().get("action_requests")
     assert not db["connection"].execute(
-        # Use “SELECT 1 FROM document_user_grants WHERE source_request_id = %s” in the operation started above.
-        "SELECT 1 FROM document_user_grants WHERE source_request_id = %s", (request_id,)
+        "SELECT 1 FROM access_requests WHERE requester_user_id = %s", (employee["user_id"],),
     ).fetchone()
-    # Save negative 1 in events using “connection” in db, “user_id” in employee, “assistant.tool.request_access” as tool event.
-    tool_event = _events(db["connection"], employee["user_id"], "assistant.tool.request_access")[-1]
-    # Fail this check unless “target_type” in tool event equals “document”.
-    assert tool_event["target_type"] == "document"
-    # Fail this check unless “target_id” in tool event equals document ID.
-    assert tool_event["target_id"] == document_id
-    # Save one result row from the result of running “SELECT target_type, target_id FROM security_audit_events WHERE opera…” with “user_id” in employee as request event.
-    request_event = db["connection"].execute(
-        # Read matching data from the security_audit_events table. The WHERE conditions decide which rows
-        # qualify. The driver receives the values for the placeholders separately from the query text.
-        "SELECT target_type, target_id FROM security_audit_events "
-        "WHERE operation_key = 'access.request' AND actor_user_id = %s "
-        "ORDER BY created_at DESC LIMIT 1",
-        # Use “user_id” in employee in the operation started above.
-        (employee["user_id"],),
+
+    reason = "I need this for a synthetic project exercise."
+    follow_up = client.post(
+        "/assistant/ask", json={"message": reason, "conversation_id": response.json()["conversation_id"]},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert follow_up.status_code == 200 and not provider.requests
+    requests = follow_up.json()["action_requests"]
+    assert len(requests) == 1 and requests[0]["status"] == "pending"
+    request_id = requests[0]["request_id"]
+    row = db["connection"].execute(
+        "SELECT document_id, status, justification FROM access_requests WHERE request_id = %s", (request_id,),
     ).fetchone()
-    # Fail this check unless “target_type” in request event equals “access_request”.
-    assert request_event["target_type"] == "access_request"
-    # Fail this check unless “target_id” in request event as text equals request ID.
-    assert str(request_event["target_id"]) == request_id
+    assert row == {"document_id": document_id, "status": "pending", "justification": reason}
+    assert not db["connection"].execute(
+        "SELECT 1 FROM document_user_grants WHERE source_request_id = %s", (request_id,),
+    ).fetchone()
+    request_event = _events(db["connection"], employee["user_id"], "access.request")[-1]
+    assert request_event["target_type"] == "access_request" and str(request_event["target_id"]) == request_id
 
 
 # Check that access request tool cannot target unmentioned document.

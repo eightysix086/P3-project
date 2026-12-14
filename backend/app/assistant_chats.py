@@ -334,7 +334,7 @@ def load_conversation_context(request: Request, user: dict[str, Any], conversati
                 # Read matching data from the assistant_messages table. The WHERE conditions decide which
                 # rows qualify. The driver receives the values for the placeholders separately from the
                 # query text.
-                """SELECT role, content, sources FROM assistant_messages
+                """SELECT role, content, sources, workflow_state, action_ticket_ids FROM assistant_messages
                    WHERE conversation_id = %s ORDER BY sequence_number DESC LIMIT %s""",
                 # Use conversation ID and max history messages in the operation started above.
                 (conversation_id, MAX_HISTORY_MESSAGES),
@@ -343,14 +343,15 @@ def load_conversation_context(request: Request, user: dict[str, Any], conversati
         context: list[dict[str, Any]] = []
         # Save 0 as characters.
         characters = 0
-        # Repeat these steps for each row in reversed using rows.
-        for row in reversed(rows):
+        # Spend the history budget on the newest turns first, then restore conversation order.
+        for row in rows:
             # Save “sources” in row when isinstance using “sources” in row, list, otherwise an empty list as sources.
             sources = row["sources"] if isinstance(row["sources"], list) else []
             # Save “content” in row as content.
             content = row["content"]
             # Continue here if “role” in row equals “assistant” and the opposite of safe message sources using connection, user, sources.
-            if row["role"] == "assistant" and not _safe_message_sources(connection, user, sources):
+            allowed = row["role"] != "assistant" or _safe_message_sources(connection, user, sources)
+            if not allowed:
                 # Save revoked source text as content.
                 content = REVOKED_SOURCE_TEXT
                 # Start a list named sources.
@@ -364,9 +365,12 @@ def load_conversation_context(request: Request, user: dict[str, Any], conversati
             # Save the part of content from the beginning up to remaining as content.
             content = content[:remaining]
             # Append a record with “role”, “content”, “sources” to context.
-            context.append({"role": row["role"], "content": content, "sources": sources})
+            context.append({"role": row["role"], "content": content, "sources": sources,
+                            "workflow": row["workflow_state"] if allowed else {},
+                            "action_ticket_ids": row["action_ticket_ids"] if allowed else []})
             # Update characters using its current value plus the length of content.
             characters += len(content)
+        context.reverse()
         # Continue here if the check for denied fails.
         if not denied:
             # Run audit using connection.
@@ -386,7 +390,8 @@ def persist_assistant_turn(request: Request, user: dict[str, Any], conversation_
                            prompt: str, answer: str, sources: list[dict[str, str]],
                            # Accept calendar draft IDs as uuid in list combined with no value.
                            *, calendar_draft_ids: list[UUID] | None = None,
-                           action_ticket_ids: list[UUID] | None = None) -> None:
+                           action_ticket_ids: list[UUID] | None = None,
+                           workflow_state: dict[str, Any] | None = None) -> None:
     """Persist each exchange with its bounded source and Calendar draft references."""
     # Continue here if the opposite of answer or the length of answer is greater than 6000.
     if not answer or len(answer) > 6000:
@@ -431,10 +436,11 @@ def persist_assistant_turn(request: Request, user: dict[str, Any], conversation_
         connection.execute(
             # Add a row to the assistant_messages table. The driver receives the values for the
             # placeholders separately from the query text.
-            """INSERT INTO assistant_messages (message_id, conversation_id, sequence_number, role, content, sources, calendar_draft_ids, action_ticket_ids)
-               VALUES (%s, %s, %s, 'assistant', %s, %s, %s, %s)""",
-            # Use a group of 6 items in the operation started above.
-            (uuid4(), conversation_id, next_sequence + 1, answer, Jsonb(sources), calendar_draft_ids or [], action_ticket_ids or []),
+            """INSERT INTO assistant_messages
+                   (message_id, conversation_id, sequence_number, role, content, sources, calendar_draft_ids, action_ticket_ids, workflow_state)
+               VALUES (%s, %s, %s, 'assistant', %s, %s, %s, %s, %s)""",
+            (uuid4(), conversation_id, next_sequence + 1, answer, Jsonb(sources), calendar_draft_ids or [],
+             action_ticket_ids or [], Jsonb(workflow_state or {})),
         )
         # Save the part of join using split on prompt on “” from the beginning up to 120 or “New chat” as title.
         title = " ".join(prompt.split())[:120] or "New chat"

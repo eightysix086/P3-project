@@ -76,6 +76,12 @@ const assistantTranscript = document.getElementById("assistant-transcript");
 // Find the HTML element whose id is assistant-chat-list and keep it as assistantChatList. Later code can
 // read or update this element without searching the page again.
 const assistantChatList = document.getElementById("assistant-chat-list");
+const toggleAssistantChats = document.getElementById("toggle-assistant-chats");
+toggleAssistantChats.addEventListener("click", () => {
+	const expanded = toggleAssistantChats.getAttribute("aria-expanded") === "true";
+	toggleAssistantChats.setAttribute("aria-expanded", String(!expanded));
+	assistantChatList.hidden = expanded;
+});
 // Find the HTML element whose id is new-assistant-chat and keep it as newAssistantChatButton. Later code
 // can read or update this element without searching the page again.
 const newAssistantChatButton = document.getElementById("new-assistant-chat");
@@ -591,7 +597,7 @@ function requestCard(title, state, details) {
 	status.dataset.status = state;
 	const labels = {
 		pending: "Pending approval", approved: "Approved", declined: "Declined",
-		executed: "Executed", failed: "Failed", expired: "Expired", granted: "Access granted",
+		executed: "Executed", failed: "Failed", expired: "Expired", granted: "Access granted", superseded: "Replaced",
 	};
 	status.textContent = labels[state] || state;
 	header.append(heading, status);
@@ -680,7 +686,7 @@ function renderActionTicket(ticket) {
 	details.push(["Execution plan", ticket.plan], ["Original request", ticket.original_request],
 		["Created", formatDate(ticket.created_at)], ["Expires", formatDate(ticket.expires_at)],
 		["Ticket ID", ticket.ticket_id]);
-	if (ticket.decided_at) details.push(["Decision", ticket.status === "declined" ? "Declined" : "Approved"]);
+	if (ticket.decided_at) details.push(["Decision", { declined: "Declined", superseded: "Replaced" }[ticket.status] || "Approved"]);
 	if (ticket.outcome) {
 		details.push(["Outcome", ticket.outcome.message || (ticket.outcome.event
 			? "Google Calendar confirmed creation." : (ticket.outcome.ticket_number || (driveDocument
@@ -1483,6 +1489,16 @@ async function submitAssistantMessage(event) {
 		// Clear the composer after a successful response so the user can type the next message.
 		assistantPrompt.value = "";
 		// Render assistant result using message, answer of result, sources of result.
+		for (const replacement of result.action_tickets || []) {
+			if (!replacement.supersedes) continue;
+			for (const old of document.querySelectorAll("[data-ticket-id]")) {
+				if (old.dataset.ticketId !== replacement.supersedes) continue;
+				const status = old.querySelector(".calendar-request-status");
+				status.textContent = "Replaced";
+				status.dataset.status = "superseded";
+				old.querySelector(".calendar-request-actions")?.remove();
+			}
+		}
 		renderAssistantResult(message, result.answer, result.sources, false, result.action_requests, result.calendar_event_drafts, result.action_tickets);
 		// Save find on assistant chats using conversation ID of chat equals active assistant chat ID as saved.
 		const saved = assistantChats.find((chat) => chat.conversation_id === activeAssistantChatId);
@@ -3500,9 +3516,9 @@ loginForm.addEventListener("submit", async (event) => {
 	setMessage(loginMessage, "Signing in…");
 	// Try these steps so the recovery block can handle an error.
 	try {
-		// If the page has not obtained a form token yet, fetch one before sending the sign-in request. The
-		// sign-in endpoint checks the token against the browser session.
-		if (!csrfToken) await loadCsrfToken();
+		// Another tab can invalidate the anonymous session while this form is open.
+		// Get the current cookie-bound token before sending credentials once.
+		await loadCsrfToken();
 		// Send the sign-in form to the backend and wait for it to verify the credentials. The account information
 		// comes from the response to this request.
 		const result = await api("/auth/login", {

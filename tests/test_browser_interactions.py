@@ -82,8 +82,7 @@ def browser() -> Browser:
         instance = playwright.chromium.launch(
             # Give this call executable as text for executable path.
             executable_path=str(executable),
-            # Give this call yes for headless.
-            headless=True,
+            headless=os.environ.get("P3_HEADED") != "1",
             # Give this call “--no-sandbox” and “--disable-dev-shm-usage” for args.
             args=["--no-sandbox", "--disable-dev-shm-usage"],
         )
@@ -95,8 +94,8 @@ def browser() -> Browser:
 
 # Apply fixture from pytest to app URL.
 @pytest.fixture
-# Work with app URL.
-def app_url():
+# Stop Uvicorn and drain its last requests before db removes the synthetic actors.
+def app_url(db):
     # Make uvicorn available in this file.
     import uvicorn
     # Use app from the project’s main file.
@@ -149,6 +148,7 @@ def app_url():
         server.should_exit = True
         # Run join.
         thread.join(timeout=10)
+        assert not thread.is_alive(), "FastAPI test server did not stop."
         # Close listening socket.
         listening_socket.close()
 
@@ -209,7 +209,8 @@ def test_browser_demo_login_cards_show_group_members_in_requested_order(browser:
 
 
 # Sign out and confirm that the next user can sign in without refreshing the page.
-def test_browser_can_switch_accounts_after_logout(browser: Browser, app_url: str, make_user):
+@pytest.mark.parametrize("check_expired_session", [False, True])
+def test_browser_can_switch_accounts_after_logout(browser: Browser, app_url: str, make_user, check_expired_session):
     # Give the two accounts distinct roles so the screen can show which one is signed in.
     employee = make_user("employee")
     administrator = make_user("administrator")
@@ -221,6 +222,11 @@ def test_browser_can_switch_accounts_after_logout(browser: Browser, app_url: str
         # A successful sign-out immediately removes the old workspace and shows the login form.
         expect(page.get_by_role("button", name="Sign in")).to_be_visible()
         expect(page.locator("#app-shell")).to_be_hidden()
+        # Another tab may check a protected route while signed out. Its 401
+        # clears the shared anonymous cookie, invalidating the form's old token.
+        if check_expired_session:
+            page.wait_for_load_state("networkidle")
+            assert page.request.get(f"{app_url}/auth/me").status == 401
         # Submit the next account on that same page using the fresh sign-in session.
         page.get_by_label("Account name").fill(administrator["identity_subject"])
         page.get_by_label("Password").fill(administrator["password"])
@@ -836,3 +842,41 @@ def test_browser_renders_document_content_as_text(
     assert page.locator("#document-detail-body img, #document-detail-body script").count() == 0
     # Close context.
     context.close()
+
+
+def test_sidebar_navigation_stays_reachable_with_a_full_chat_history(browser, app_url, make_user, db):
+    bob = make_user("administrator")
+    john = make_user("employee")
+    db["connection"].execute(
+        """INSERT INTO assistant_conversations (conversation_id, owner_user_id, title)
+           SELECT gen_random_uuid(), %s, 'Sidebar history example ' || n FROM generate_series(1, 50) AS n""", (bob["user_id"],),
+    )
+    with browser.new_context() as context:
+        page = context.new_page()
+        _sign_in(page, app_url, bob)
+        history = page.locator("#assistant-chat-list")
+        expect(history.get_by_role("listitem").first).to_be_visible()
+        assert history.get_by_role("listitem").count() >= 20
+        for width, height in ((1280, 575), (950, 510), (400, 690)):
+            page.set_viewport_size({"width": width, "height": height})
+            if width > 680:
+                assert history.evaluate("e => e.clientHeight >= e.firstElementChild.offsetHeight * 2")
+            for label in ("Assistant", "Tickets", "Support tickets", "Calendar", "Documents", "Access requests", "Security audit"):
+                box = page.get_by_role("link", name=label, exact=True).bounding_box()
+                assert box and 0 <= box["y"] and box["y"] + box["height"] <= height, (label, box)
+        page.set_viewport_size({"width": 1200, "height": 590})
+        assert history.evaluate("element => element.scrollHeight > element.clientHeight")
+        toggle = page.locator("#toggle-assistant-chats")
+        toggle.click()
+        expect(toggle).to_have_attribute("aria-expanded", "false")
+        expect(history).to_be_hidden()
+        expect(page.get_by_role("button", name="New chat", exact=True)).to_be_visible()
+        toggle.click()
+        expect(history).to_be_visible()
+        page.get_by_role("link", name="Documents", exact=True).click()
+        expect(page.get_by_role("heading", name="Documents", exact=True)).to_be_visible()
+    with browser.new_context() as context:
+        page = context.new_page()
+        _sign_in(page, app_url, john)
+        expect(page.get_by_role("link", name="Security audit", exact=True)).to_be_hidden()
+        expect(page.get_by_role("link", name="Access requests", exact=True)).to_be_visible()

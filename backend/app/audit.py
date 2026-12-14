@@ -80,6 +80,7 @@ AuditOperation = Literal[
     "action_ticket.approve",
     "action_ticket.decline",
     "action_ticket.execute",
+    "action_ticket.supersede",
     "google.calendar.request",
     "google.calendar.review",
     # Use “access.request” in the operation started above.
